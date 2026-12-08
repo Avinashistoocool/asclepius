@@ -30,6 +30,7 @@ is at `/planner/`; the PDFs remain at their existing `/papers/` URLs.
 | Planner site (interactive) | <https://avinashistoocool.github.io/asclepius/planner/> | [`docs/planner/`](docs/planner/) |
 | Coverage theory paper: *Chord-Bisecting Trajectories and Arrival-Time Sweeps for Nadir-Camera Drone Swarms* | [coverage_theory.pdf](https://avinashistoocool.github.io/asclepius/papers/coverage_theory.pdf) | [`paper/coverage_theory.tex`](paper/coverage_theory.tex) |
 | NIDAR RescueSwarm system architecture (5 scouts + 3 deliverers, plain ArduCopter with no companion; detection on the GCS from Walksnail video): one-page poster + 14 diagrams incl. frame-to-pose sync with OSD OCR backup, key decisions, weight and time budgets | — | [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) |
+| NIDAR GCS software stack **SANJEEVANI** (design): modules Brahma, Garuda, Kala, Dhanvantari, Sanjaya, Narada, Vishnu, Smriti, Vishwakarma; adjustable fleet YAML (5+3, 3+2 presets); ZeroMQ IPC, no ROS | — | [`docs/software/SANJEEVANI.md`](docs/software/SANJEEVANI.md) |
 | Technical report: software architecture, fleet management, detection, flight interfaces and safety | [Asclepius_Technical_Report.pdf](https://avinashistoocool.github.io/asclepius/papers/Asclepius_Technical_Report.pdf) | [`paper/Asclepius_Technical_Report.tex`](paper/Asclepius_Technical_Report.tex) |
 
 Both PDFs are also attached to the [GitHub releases](https://github.com/Avinashistoocool/asclepius/releases).

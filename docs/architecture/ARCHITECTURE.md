@@ -76,6 +76,8 @@ Rendered images: [`svg/`](svg/) and [`png/`](png/). The poster PNG is about 3,20
 
 ### D12. Why not ROS 2 (defence for judges)
 
+> GCS software design (module names, IPC, config, data model): [../software/SANJEEVANI.md](../software/SANJEEVANI.md).
+
 1. **There is nothing on the drone to run ROS.** Per the BOM, each drone is a flight controller
    with radios. ArduCopter owns flight safety, and **MAVLink is its native protocol**. Any ROS layer
    would sit on the ground and still talk MAVLink to the drones through MAVROS, adding a translation
