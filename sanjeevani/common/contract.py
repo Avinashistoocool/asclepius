@@ -15,6 +15,7 @@ its meaning, bumps ``SCHEMA_VERSION``. Readers must ignore unknown fields.
 """
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -23,10 +24,11 @@ SCHEMA_VERSION = 1
 
 # --------------------------------------------------------------------------- endpoints (loopback only)
 HOST = "127.0.0.1"
-PUB_ENDPOINT = f"tcp://{HOST}:5550"   # publishers connect here (Vishnu proxy XSUB side)
-SUB_ENDPOINT = f"tcp://{HOST}:5551"   # subscribers connect here (Vishnu proxy XPUB side)
-CMD_ENDPOINT = f"tcp://{HOST}:5552"   # operator commands -> Brahma ROUTER (LOAD/START/ABORT/RECALL)
-MAV_ENDPOINT = f"tcp://{HOST}:5553"   # mav.cmd requests -> Narada ROUTER (ACK / NACK)
+PORT_BASE = int(os.environ.get("SANJEEVANI_PORT_BASE", "5550"))  # moves the four bus ports together (test stacks)
+PUB_ENDPOINT = f"tcp://{HOST}:{PORT_BASE}"   # publishers connect here (Vishnu proxy XSUB side)
+SUB_ENDPOINT = f"tcp://{HOST}:{PORT_BASE + 1}"   # subscribers connect here (Vishnu proxy XPUB side)
+CMD_ENDPOINT = f"tcp://{HOST}:{PORT_BASE + 2}"   # operator commands -> Brahma ROUTER (LOAD/START/ABORT/RECALL)
+MAV_ENDPOINT = f"tcp://{HOST}:{PORT_BASE + 3}"   # mav.cmd requests -> Narada ROUTER (ACK / NACK)
 SANJAYA_HTTP = (HOST, 8080)           # Sanjaya web app
 
 # --------------------------------------------------------------------------- topics

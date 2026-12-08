@@ -1,4 +1,4 @@
--- SANJEEVANI mission database: migration 0001 (DESIGN DRAFT, not yet used by code)
+-- SANJEEVANI mission database: migration 0001 (applied by sanjeevani/smriti/db.py)
 -- Design doc: docs/software/04-db-schema.md
 -- Engine: SQLite 3 (WAL), one file per GCS at data/sanjeevani.db, local only.
 -- Writer: Smriti only (records bus topics). Readers: Sanjaya (read-only), replay and analysis tools.
