@@ -103,6 +103,14 @@ class MissionDB:
         self.mission_id = mid
         return mid
 
+    def resume_mission(self, mission_id: int) -> None:
+        """Re-attach to an open mission after a Smriti restart (Vishnu C4) instead of starting a new one."""
+        self.mission_id = mission_id
+        self._drone_ids = {r[0]: r[1] for r in self.con.execute(
+            "SELECT sysid, drone_id FROM drones WHERE mission_id=?", (mission_id,))}
+        self._survivor_ids = {r[0]: r[1] for r in self.con.execute(
+            "SELECT sid, survivor_id FROM survivors WHERE mission_id=?", (mission_id,))}
+
     def drone_id(self, sysid: int) -> int | None:
         return self._drone_ids.get(sysid)
 

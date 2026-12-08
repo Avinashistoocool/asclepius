@@ -23,8 +23,8 @@ def parser(name: str) -> argparse.ArgumentParser:
     return ap
 
 
-def parse(name: str, argv: list[str] | None = None) -> argparse.Namespace:
-    args = parser(name).parse_args(argv)
+def parse(name: str, argv: list[str] | None = None, ap: argparse.ArgumentParser | None = None) -> argparse.Namespace:
+    args = (ap or parser(name)).parse_args(argv)
     netguard.install()
     Path(args.run_dir).mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format=f"%(asctime)s {name:<11} %(levelname)s %(message)s")
