@@ -3,9 +3,10 @@
 **Design-review row 8:** GCS, Mission Map & Multi-Drone Status Reporting (20) · **Flight:** single GCS (50) · **Rule 8.14**
 
 **Sanjaya** is SANJEEVANI's UI, named after the narrator who described the whole battlefield to the
-blind king. It is a browser page:
-- served by the GCS laptop on **localhost**;
-- using **offline cached map tiles**, with no internet, CDN or cloud at runtime.
+blind king. It is one operator UI with two front ends, a web app and a native desktop app (see
+*Two front ends, one contract* below). Both:
+- run on the GCS laptop against **localhost** only;
+- use **offline cached map tiles**, with no internet, CDN or cloud at runtime.
 
 The layout is generated from the fleet YAML, so it shows **N** drone cards and **N** video tiles
 (8 in the 5+3 preset, 5 in the 3+2 preset).
@@ -44,6 +45,14 @@ flowchart TB
 | Communication and system health | Per-card telemetry RSSI, video fps and latency, Kala delay and sync source (calibrated / OSD), GNSS fix, battery; Vishnu process status |
 | Consolidated progress and reporting | Progress bar, event log, end-of-mission report (CSV + KML, saved locally) |
 
+**Video wall: every feed at once.** All drone feeds are on screen at the same time in one grid,
+with no paging, tabs or feed switching:
+- One tile per drone in the fleet YAML: 5 tiles for 3+2 and up to 8 for 5+3. At least 5 tiles are
+  always visible together.
+- Each tile shows the drone name and role, **fps** and **latency** (age of the last frame, from
+  Garuda's `garuda.video`), and Garuda's detection boxes.
+- A tile with no frames (link lost, capture card missing, or `video: none`) shows a **NO VIDEO**
+  state in red instead of a frozen frame.
 - **Intervention-proof:** after START, every control except RECALL and ABORT is locked: no
   waypoint, mode, payload or restart buttons. A slip cannot cost −50, and Vishnu handles process
   restarts on its own.
