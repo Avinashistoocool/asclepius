@@ -1,10 +1,10 @@
-# 09b · Frame-to-pose sync: calibrated delay (primary) + OSD OCR (backup)
+# 09b · Kala: frame-to-pose sync, calibrated delay (primary) + OSD OCR (backup)
 
 **Design-review row 5:** Survivor Detection, Geotagging & Accuracy (30) · **Flight:** detect + geotag (250)
 
 The drones have no onboard computer, so a video frame does not carry its own pose. Every geotag
 therefore depends on answering one question: **what was the drone's pose when this frame was
-exposed?** There are two independent ways to answer it.
+exposed?** SANJEEVANI's **Kala** module (Sanskrit: time) answers it in two independent ways. The primary path works for every camera drone, Walksnail or analog. The OSD backup exists only on Walksnail drones, because the analog deliverers carry no MSP OSD in this design.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
     direction TB
     CAP["Capture card<br/>t_capture"] --> TF["t_frame =<br/>t_capture − d_chain"]
     DT[("Delay table<br/>per drone · VRX · card")] --> TF
-    BUF["MAVLink pose buffer<br/>20–50 Hz"] --> INT["Interpolate pose<br/>at t_frame"]
+    BUF["MAVLink pose buffer<br/>10 Hz via Narada"] --> INT["Interpolate pose<br/>at t_frame"]
     TF --> INT
   end
   subgraph BAK["Backup: Walksnail OSD + tiny OCR"]
@@ -24,16 +24,17 @@ flowchart LR
   PLAU -->|cross-correlate with log| DRIFT["Online delay<br/>re-estimate + drift alarm"]
   BUF --> DRIFT
   DRIFT --> DT
-  INT --> GEO["Geotagger"]
+  INT --> GEO["Garuda geotag"]
   PLAU -->|telemetry lost| GEO
 ```
 
 ## 1. Primary path: calibrated delay + pose interpolation
 
-**What is being measured.** `d_chain` is the time from photons hitting the Walksnail sensor to
-the frame being timestamped by the capture worker on the laptop. It covers the Walksnail link,
-the VRX, HDMI, the USB capture card and the driver queue. It differs per chain, so it is stored
-**per (drone SYSID, VRX serial, capture-card USB path)**. Swapping any part of a chain forces a
+**What is being measured.** `d_chain` is the time from photons hitting the camera sensor to
+the frame being timestamped by Garuda's grab thread on the laptop. It covers the video link,
+the receiver (Walksnail VRX or analog RX), the USB capture card and the driver queue. It differs per
+chain, so it is stored
+**per (drone SYSID, receiver serial, capture-card USB path)**. Swapping any part of a chain forces a
 recalibration.
 
 **Calibration marker [+BOM, ~3 g].** The camera looks straight down, so it cannot see the drone's
@@ -55,15 +56,15 @@ it sits in a corner of the image. It is wired to an FC relay/GPIO pin. A buzzer 
    flagged on the UI health bar.
 5. The result is written to `delay_table.json` with the chain key and a time stamp.
 
-All 8 drones calibrate in parallel in about 10 s (step "video-delay calibration" in the setup
-budget, ARCHITECTURE.md §8).
+Every camera drone in the fleet YAML calibrates in parallel in about 10 s (step "video-delay calibration" in the setup
+budget, ARCHITECTURE.md §9).
 
 **Clock discipline.** Telemetry and frames are both put on the laptop's monotonic clock:
 `TIMESYNC` with each FC every 5 s gives an FC-to-laptop clock offset; capture workers stamp
 frames with the same monotonic clock as they leave the driver.
 
 **Pose at frame time.** Position (`GLOBAL_POSITION_INT`), attitude (`ATTITUDE`) and AGL
-(`DISTANCE_SENSOR` or relative altitude) are streamed at 20–50 Hz. Each is linearly interpolated
+(`DISTANCE_SENSOR` or relative altitude) are streamed at **10 Hz** (C1: pose 10 Hz, everything else 2 Hz, to keep 8 drones inside one multipoint radio's bandwidth). Each is linearly interpolated
 (attitude with quaternion slerp) at `t_frame` from a 5 s ring buffer.
 
 **Drift check (in flight, three ways).**
@@ -109,7 +110,7 @@ not general OCR.
 **What the OCR output is used for.**
 - **(a) Fallback geotag when telemetry drops.** The geotagger uses the OCR'd lat/lon, relative
   altitude, heading and roll/pitch for that frame. Because the 1 m altitude and 1° angle steps
-  are coarse, these tags carry a larger σ (≈ 2.5–3.5 m), are marked "OSD-tag" in the Survivor DB
+  are coarse, these tags carry a larger σ (≈ 2.5–3.5 m), are marked "OSD-tag" in Brahma's survivor table
   and on the UI, and are refined as soon as telemetry returns.
 - **(b) Online delay re-estimate.** The OCR'd lat/lon sequence is cross-correlated with the logged
   `GLOBAL_POSITION_INT` track over a 10 s sliding window. The lag at the peak equals the video
@@ -136,7 +137,7 @@ ignored. Lane overlap covers that corner on the next lane.
 |---|---:|---:|
 | Delay calibration error (median of 8 pulses) | 5–10 ms | n/a |
 | Frame-to-frame jitter (link, HDMI, USB) | ±20 ms | ±20 ms |
-| Telemetry sample spacing after interpolation (50 Hz) | ~3 ms | n/a |
+| Interpolation residual between 10 Hz pose samples (smooth survey flight) | ≤ 5 ms equivalent | n/a |
 | `TIMESYNC` clock offset error | ~5 ms | n/a |
 | OSD refresh quantisation (10 Hz, if confirmed) | n/a | ±50 ms |
 | **Total timing error** | **≈ 25 ms → ≈ 0.18 m at 7 m/s** | **≈ 55 ms → ≈ 0.4 m at 7 m/s** |

@@ -1,68 +1,62 @@
-# 04 · Software stack (all on the GCS)
+# 04 · Software stack: SANJEEVANI (all on the GCS)
 
 **Design-review rows 2, 7:** architecture, autonomous execution · reuses the existing repo modules
 
-The drones run **stock ArduCopter only**. All mission software runs on the GCS laptop as
-single-purpose Python processes connected by local queues.
+The drones run **stock ArduCopter only**. All mission software is **SANJEEVANI**, a set of
+single-purpose Python processes on the GCS laptop:
+- They talk over a ZeroMQ bus, with shared memory for video frames.
+- They are launched and kept alive by Vishnu.
+- Full design: [../software/SANJEEVANI.md](../software/SANJEEVANI.md).
 
 ```mermaid
 flowchart TB
-  subgraph GCS["GCS laptop (offline, RTX-class GPU)"]
-    CAPW["Capture workers × 8<br/>one per USB card"]
-    DET["Detector<br/>YOLOv8n, batched on GPU"]
-    GEO["Geotagger<br/>frame time ↔ telemetry"]
-    SYNC["Frame sync<br/>delay table, LED calib, drift"]
-    OCR["OSD OCR (backup)<br/>template match, CPU"]
-    SDB["Survivor DB<br/>fuse, dedupe, confirm"]
-    PLAN["Planner + exporter<br/>(swarm_lab, ardupilot_export)"]
-    FM["FleetManager<br/>sectors, lanes"]
-    TA["TaskAllocator<br/>(TargetManager)"]
-    DEL["Delivery controller<br/>GUIDED legs, alignment, release"]
-    SAFE["Safety Supervisor<br/>timers, deconfliction"]
-    RT["MAVLink router<br/>+ telemetry buffer"]
-    UI["Mission Control UI<br/>(swarm_lab/dashboard)"]
+  subgraph GCS["GCS laptop: SANJEEVANI (offline, RTX-class GPU)"]
+    VR["Vishnu (root)<br/>launch · watchdog · auto-restart"]
+    CFG[/"Fleet YAML<br/>5+3 · 3+2"/]
+    BR["Brahma<br/>state store · phase machine · journal"]
+    VK["Vishwakarma<br/>boundary → sectors → missions"]
+    GA["Garuda<br/>grab thread per card · YOLO 1280"]
+    KA["Kala<br/>delay table · pose interp · OSD OCR"]
+    DH["Dhanvantari<br/>Hungarian assign · drop control"]
+    VS["Vishnu (safety)<br/>fence · battery · RTL stagger · landing"]
+    NA["Narada<br/>MAVLink router, 10 / 2 Hz"]
+    SJ["Sanjaya<br/>operator UI"]
+    SM["Smriti<br/>tlogs · journal · MP4 · replay"]
   end
+  AP["ArduCopter × N<br/>AUTO / GUIDED, fence, failsafes"]
 
-  subgraph DRONE["Each drone × 8"]
-    AP["ArduCopter<br/>AUTO / GUIDED, fence, RTL"]
-  end
-
-  CAPW --> DET --> GEO --> SDB --> TA
-  RT -->|pose history| GEO
-  SYNC -->|d_chain| GEO
-  CAPW -->|OSD corner| OCR
-  OCR -->|fallback pose, delay check| SYNC
-  OCR -.->|telemetry lost| GEO
-  SYNC -->|LED blink| RT
-  PLAN --> FM --> TA
-  TA --> DEL --> RT
-  CAPW -->|frames| DEL
-  SAFE --> RT
-  RT <-->|MAVLink radio| AP
-  SDB --> UI
-  CAPW -->|8 tiles| UI
+  CFG --> VR --> BR
+  VK --> BR
+  GA -->|detections| BR
+  KA -->|pose at t_frame| GA
+  NA -->|pose| KA
+  BR --> DH --> NA
+  VS --> NA
+  BR --> SJ
+  SJ -->|LOAD/START/RECALL/ABORT| VS
+  NA <-->|MAVLink radio| AP
+  BR --> SM
 ```
 
-| Component | Starts from | New work |
-|---|---|---|
-| Capture workers | new (OpenCV / UVC) | One process per card, pinned by USB path; stamps each frame with capture time |
-| Detector | `NIDAR_YOLO.py` (YOLO-World `person`) | Closed-set YOLOv8n fine-tuned on aerial people, batched across 8 feeds; OSD corner masked; YOLO-World kept for labelling |
-| Geotagger | new | Interpolate buffered pose at (capture time − calibrated video delay); pixel ray → ground |
-| Frame sync | new | Per-chain delay table (drone · VRX · card), LED-blink calibration via `DO_SET_RELAY`, `TIMESYNC` clock offsets, in-flight drift check (09b) |
-| OSD OCR (backup) | new, ~1 MB or less | Reads the Walksnail MSP DisplayPort OSD corner with template matching (tiny CRNN if blurred); fallback pose when telemetry drops; online delay re-estimate |
-| Planner + exporter | `swarm_lab/` planners, `ardupilot_export.py` (fence, `RTL_ALT` stagger, upload with read-back) | Sector split by makespan including pad transit |
-| FleetManager | `Fleet_manager.py` `FleetManager`, `CameraParams` | Walksnail camera model; live re-split on drone loss |
-| TaskAllocator | `Fleet_manager.py` `TargetManager` | Two roles (scouts × 1 kit, deliverers 2 / 1 / 2), finder drops first, min-cost assignment |
-| Delivery controller | new (replaces the v0.2 onboard agent) | GUIDED leg, video-aligned hover, `DO_SET_SERVO` release, resume AUTO |
-| Safety Supervisor | `swarm_lab/dashboard.py` alerts | Mission clock, recall, deconfliction, landing order |
-| Mission Control UI | `swarm_lab/dashboard.py` | 8-tile video wall, survivor table, control lock |
+| Module | Meaning of the name | Starts from | Job |
+|---|---|---|---|
+| **Vishnu (root)** | the preserver | new | Launches every worker from the fleet YAML; restarts a dead worker within 1 s from Brahma's journal. The operator never restarts anything (C4). |
+| **Brahma** | the creator, holder of order | new | Single writer of mission state: drones, survivors, tasks, phase. Validates the fleet YAML and the FC params (`FS_OPTIONS`, RC failsafe, fence inset) before START. |
+| **Vishwakarma** | the divine architect | `swarm_lab/` planners, `ardupilot_export.py`, `Fleet_manager.py` lanes | Sectors for every searching drone (scout / hunter-dropper), 8 m planner keep-out, staging point, `RTL_ALT` stagger, re-sweep of unseen sectors |
+| **Garuda** | the eagle of keen sight | `NIDAR_YOLO.py`, `swarm_lab/nadir.py` | One capture process per `video.capture` with a latest-frame grab thread (C9); YOLO at 1280 px or 2×2 tiles (C8), OSD corner masked; ray-cast to ground |
+| **Kala** | time itself | new | Per-chain delay table, LED calibration, `TIMESYNC`, pose interpolation, drift check; OSD OCR backup on Walksnail feeds (09b) |
+| **Dhanvantari** | physician of the gods, bearer of amrita | `Fleet_manager.py` `TargetManager` | Hungarian assignment re-run on every event (C5); drop sequence with nadir re-tag (C6), position targets (C2), 0.3 m / 3 m / 10 s geometry (C7) |
+| **Vishnu (safety)** | the preserver | `swarm_lab/dashboard.py` alerts | Geofence and battery watch, video-loss policy (continue AUTO, C12), mission clock and recall, staggered RTL and sequenced landing (C11). Its commands outrank all others. |
+| **Narada** | messenger between worlds | `swarm_lab/server.py` MAVLink reader | The only module touching radios; sets stream rates (C1); ACK and retry |
+| **Sanjaya** | narrator of the battle | `swarm_lab/dashboard.py` | Map, one video tile per drone, survivor table, kits, health; only LOAD / START / RECALL / ABORT |
+| **Smriti** | that which is remembered | tlog writer in `swarm_lab` | Event journal (Vishnu restarts from it), tlogs, detection crops, MP4 per camera, replay into the bus |
 
 - **ArduCopter owns flight safety.** If the laptop or the radio dies, each FC keeps its uploaded
-  mission, fence and failsafes, and RTLs.
-- **The GCS owns coordination.** Every task goes out as a MAVLink mission item or GUIDED
-  command and is only counted once the FC acknowledges it.
-- **No ROS** (decision D12): there is no onboard computer to host it, and MAVLink is the native
-  protocol of the drones.
+  mission, fence and failsafes. With `FS_OPTIONS` it continues AUTO and RTLs at the mission end.
+- **SANJEEVANI owns coordination.** Every task goes out as a MAVLink mission item or GUIDED position
+  target, and only counts once the FC acknowledges it.
+- **No ROS** (decision D12): there is no onboard computer to host it. MAVLink is the drones' native
+  protocol, and ZeroMQ gives the same node separation on one laptop.
 - **Offline everything:** model weights, map tiles and Python wheels live on the laptop.
 
 Rendered: [SVG](svg/04-software-stack.svg) · [PNG](png/04-software-stack.png)
