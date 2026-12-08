@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import time
 from pathlib import Path
 
@@ -49,9 +50,17 @@ class Smriti(bus.Worker):
         self.t_start = None
         self.states: dict[int, str] = {}
         self.drones: list[dict] = []
+        self.delays: dict[int, tuple] = {}
         self._last_tel = 0.0
 
     def on_message(self, msg: dict) -> None:
+        try:
+            self._write(msg)
+        except sqlite3.Error as exc:
+            # one rejected row must not take the single writer down (it would crash-loop on the same input)
+            log.error("rejected %s: %s", msg.get("topic"), exc)
+
+    def _write(self, msg: dict) -> None:
         topic, t, db = msg["topic"], float(msg["t"]), self.db
         if topic == C.STATE_MISSION:
             aborted = bool(msg["progress"].get("aborted"))
@@ -78,8 +87,11 @@ class Smriti(bus.Worker):
         elif topic == C.GARUDA_DET:
             db.add_detection(msg, "sim" if self.opts["args"].sim else None)
         elif topic == C.KALA_DELAY:
-            db.add_delay(msg["sysid"], self.capture.get(msg["sysid"], "-"), msg["delay_ms"], msg["drift_ms"],
-                         msg["source"], t)
+            key = (msg["delay_ms"], msg["drift_ms"], msg["source"])
+            if self.delays.get(msg["sysid"]) != key:     # kala.delay is 1 Hz; keep only changes
+                self.delays[msg["sysid"]] = key
+                db.add_delay(msg["sysid"], self.capture.get(msg["sysid"], "-"), msg["delay_ms"], msg["drift_ms"],
+                             msg["source"], t)
         elif topic == C.VISHNU_ALERT:
             db.add_event("vishnu", topic, msg["level"], f"{msg['code']}: {msg['text']}", None, msg["sysid"], t)
         elif topic == C.UI_CMD:
