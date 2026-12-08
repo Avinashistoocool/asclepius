@@ -55,7 +55,7 @@ enough for a small person detector. Flying at 20 m or using 1080p raises this if
 - **Speed trade-off:** if bench tests show larger timing jitter, scouts slow to 5 m/s over a
   candidate, which shrinks the timing term.
 - **Detector (C8, C9):** a closed-set nano YOLO (v8n / v11n) at **1280 px input** (or 2×2 tiles of 640 px), fine-tuned on aerial people (including lying and partly
-  covered people and dummies), run batched on the laptop GPU. Each capture card has its own grab thread that keeps only the newest frame, so a slow inference never builds a backlog. The OSD corner is masked before inference. Weights and all dependencies are stored on the laptop; nothing is fetched at runtime. YOLO-World in `NIDAR_YOLO.py` stays
+  covered people and dummies), run batched on the laptop GPU. Each capture card has its own grab thread that keeps only the newest frame, so a slow inference never builds a backlog. The OSD corner is masked before inference. Weights and all dependencies are stored on the laptop; nothing is fetched at runtime. YOLO-World in `sanjeevani/garuda/nidar_yolo.py` stays
   the labelling and bench tool.
 
 Rendered: [SVG](svg/09-detection-geotag.svg) · [PNG](png/09-detection-geotag.png)

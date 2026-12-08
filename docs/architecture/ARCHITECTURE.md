@@ -129,7 +129,7 @@ Rendered images: [`svg/`](svg/) and [`png/`](png/). The poster PNG is over 3,000
 ## 4. Fleet configuration (adjustable)
 
 No module assumes a drone count, role mix or kit count. One YAML file declares the fleet, selected
-at start (`python -m sanjeevani --fleet presets/5p3.yaml`). Brahma validates it at load time. The
+at start (`python -m sanjeevani --fleet config/presets/5p3.yaml`). Brahma validates it at load time. The
 full schema and both preset files are in [SANJEEVANI.md §4](../software/SANJEEVANI.md).
 
 | Per-drone key | Values | Used by |
@@ -166,7 +166,7 @@ full schema and both preset files are in [SANJEEVANI.md §4](../software/SANJEEV
 | **Telemetry topology** | (a) one point-to-point radio pair per drone · (b) one multipoint network (e.g. RFD868x multipoint) [+BOM if not already bought] | **(b)**: one ground radio, one USB port, one MAVLink stream with `SYSID` 1–8. (a) works (different `NETID` per pair) and is supported by the config (`gcs.radios[]`), but costs a USB port per drone on a laptop that already holds up to 8 capture cards. | Before ordering radios |
 | **RTK GNSS [+BOM]** | Radiolink GNSS (BOM) · F9P-class RTK + base | **Add RTK** if the budget allows: better geotags and safe slot landing. Not needed for Zone A drops (D8). | After the first geotag test |
 | **Second capture unit** | One laptop for everything · laptop + a headless capture/inference box | **Start with one laptop**; add the box only if the §6.2 bench test fails. See the single-GCS flag in §6.4. | After the all-feeds bench test |
-| **Detector model** | YOLOv8n/v11n fine-tuned on aerial people, 1280 px · 2×2 tiles of 640 px · YOLO-World (`NIDAR_YOLO.py`) | **Fine-tuned nano model at 1280 px** (tiles if the GPU allows full rate). YOLO-World only for offline labelling and zero-shot tests. | After the GPU throughput test |
+| **Detector model** | YOLOv8n/v11n fine-tuned on aerial people, 1280 px · 2×2 tiles of 640 px · YOLO-World (`sanjeevani/garuda/nidar_yolo.py`) | **Fine-tuned nano model at 1280 px** (tiles if the GPU allows full rate). YOLO-World only for offline labelling and zero-shot tests. | After the GPU throughput test |
 | **Battery** | 6S 5000 mAh (BOM) · 6000 mAh · 6S2P Li-ion | **5000 mAh** on both types; endurance margin is ≥ 35 % (§8). | After the thrust-stand test |
 | **Spare kit** | 10 kits exactly · 11th kit in D2's empty bay | **Keep 2 / 1 / 2**, but D2's second bay can take an 11th kit for misdrop margin; the weight margin allows it. | After the drop tests |
 

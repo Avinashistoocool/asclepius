@@ -42,10 +42,10 @@ flowchart TB
 |---|---|---|---|
 | **Vishnu (root)** | the preserver | new | Launches every worker from the fleet YAML; restarts a dead worker within 1 s from Brahma's journal. The operator never restarts anything (C4). |
 | **Brahma** | the creator, holder of order | new | Single writer of mission state: drones, survivors, tasks, phase. Validates the fleet YAML and the FC params (`FS_OPTIONS`, RC failsafe, fence inset) before START. |
-| **Vishwakarma** | the divine architect | `swarm_lab/` planners, `ardupilot_export.py`, `Fleet_manager.py` lanes | Sectors for every searching drone (scout / hunter-dropper), 8 m planner keep-out, staging point, `RTL_ALT` stagger, re-sweep of unseen sectors |
-| **Garuda** | the eagle of keen sight | `NIDAR_YOLO.py`, `swarm_lab/nadir.py` | One capture process per `video.capture` with a latest-frame grab thread (C9); YOLO at 1280 px or 2×2 tiles (C8), OSD corner masked; ray-cast to ground |
+| **Vishwakarma** | the divine architect | `swarm_lab/` planners, `ardupilot_export.py`, `sanjeevani/dhanvantari/fleet_manager.py` lanes | Sectors for every searching drone (scout / hunter-dropper), 8 m planner keep-out, staging point, `RTL_ALT` stagger, re-sweep of unseen sectors |
+| **Garuda** | the eagle of keen sight | `sanjeevani/garuda/nidar_yolo.py`, `swarm_lab/nadir.py` | One capture process per `video.capture` with a latest-frame grab thread (C9); YOLO at 1280 px or 2×2 tiles (C8), OSD corner masked; ray-cast to ground |
 | **Kala** | time itself | new | Per-chain delay table, LED calibration, `TIMESYNC`, pose interpolation, drift check; OSD OCR backup on Walksnail feeds (09b) |
-| **Dhanvantari** | physician of the gods, bearer of amrita | `Fleet_manager.py` `TargetManager` | Hungarian assignment re-run on every event (C5); drop sequence with nadir re-tag (C6), position targets (C2), 0.3 m / 3 m / 10 s geometry (C7) |
+| **Dhanvantari** | physician of the gods, bearer of amrita | `sanjeevani/dhanvantari/fleet_manager.py` `TargetManager` | Hungarian assignment re-run on every event (C5); drop sequence with nadir re-tag (C6), position targets (C2), 0.3 m / 3 m / 10 s geometry (C7) |
 | **Vishnu (safety)** | the preserver | `swarm_lab/dashboard.py` alerts | Geofence and battery watch, video-loss policy (continue AUTO, C12), mission clock and recall, staggered RTL and sequenced landing (C11). Its commands outrank all others. |
 | **Narada** | messenger between worlds | `swarm_lab/server.py` MAVLink reader | The only module touching radios; sets stream rates (C1); ACK and retry |
 | **Sanjaya** | narrator of the battle | `swarm_lab/dashboard.py` | Map, one video tile per drone, survivor table, kits, health; only LOAD / START / RECALL / ABORT |

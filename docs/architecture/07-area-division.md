@@ -27,7 +27,7 @@ flowchart LR
 
 - **Makespan, not area:** sectors are balanced on *flight time*, so the far sectors are smaller.
   Flight time counts lane length, the transit from the pad and the number of turns. This is the
-  existing `DronePlan.total_distance` balancing from `Fleet_manager.py`, moved into Vishwakarma with a transit term added.
+  existing `DronePlan.total_distance` balancing from `sanjeevani/dhanvantari/fleet_manager.py`, moved into Vishwakarma with a transit term added.
 - **Two fence layers (C10):**
   - The **FC fence** sits 3–4 m inside the organiser boundary. It is the hard limit and trips before
     a real breach (−20 per breach).

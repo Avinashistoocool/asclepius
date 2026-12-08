@@ -260,7 +260,7 @@ asclepius/
 The mission database design is in [04-db-schema.md](04-db-schema.md).
 
 Dependencies (9 pip packages): `pymavlink`, `pyzmq`, `msgpack`, `pydantic`, `pyyaml`, `numpy`, `scipy`, `opencv-python`,
-`ultralytics`. There is no ROS, no Docker and no network service.
+`ultralytics`. All are installable offline from `wheelhouse/` (`scripts/build_wheelhouse.py`). There is no ROS, no Docker and no network service.
 
 ## 10. Testing hooks
 
