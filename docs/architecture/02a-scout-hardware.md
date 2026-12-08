@@ -2,52 +2,53 @@
 
 **Design-review row 3:** Technical Approach, Drone Design & Indigenisation (20) · **Row 5:** Detection & geotag (30)
 
-Both drone types use the team's own 480 mm fixed-arm X quad. The frame, arms, payload bays and
-PDB are designed and built in-house; there is no RTF airframe or frame kit. The two types share the
-frame, propulsion, flight controller, GNSS and radios, and differ only in the payload and sensor
-fit. The scout carries the high-resolution search camera, the onboard detector and **one kit bay**.
+Both drone types use the team's own 480 mm fixed-arm X quad (team BOM,
+`preliminary_bom.csv`). The frame, covers, landing gear and payload bays are designed and built
+in-house; there is no RTF airframe. There is **no companion computer**: the flight controller
+runs stock ArduCopter, and all perception happens on the GCS from the Walksnail video.
+The scout has **one kit bay**.
 
 ```mermaid
 flowchart LR
-  BAT["6S 6000 mAh<br/>battery"] --> PM["Power module<br/>+ PDB"]
-  PM --> ESC["4 × ESC + motors<br/>10 in props"]
-  PM --> CC
-  FC["Flight controller<br/>ArduCopter"]
-  FC -->|DShot| ESC
-  GNSS["RTK GNSS<br/>+ compass"] --> FC
-  LID["Downward LiDAR<br/>AGL"] --> FC
-  FC <-->|MAVLink UART| CC["Companion<br/>RPi 5 + Hailo-8L"]
-  CAM["12 MP wide<br/>search camera"] -->|CSI| CC
-  CC <-->|Ethernet| MESH["Mesh radio<br/>2.4 GHz"]
-  FC <-->|TELEM2| R868["868 MHz<br/>backup radio"]
-  FC -->|PWM| BAY["1 × payload bay<br/>latch + sensor"]
+  BAT["6S 5000 mAh<br/>LiPo"] --> PM["Power module"]
+  PM --> ESC["4 × 6S ESC<br/>+ 2808 motors, 8 in"]
+  PM --> REG["Servo regulator<br/>+ VTX supply"]
+  FC["Cube / Pixhawk<br/>ArduCopter"]
+  PM --> FC
+  FC -->|PWM / DShot| ESC
+  GNSS["Radiolink GNSS<br/>+ compass on mast"] --> FC
+  RC["RC receiver<br/>safety pilot only"] --> FC
+  FC <-->|TELEM1| TEL["MAVLink<br/>telemetry radio"]
+  CAM["Walksnail Avatar<br/>Ascent Lite camera/VTX<br/>fixed downward"]
+  REG --> CAM
+  REG --> BAY
+  FC -->|SERVO out| BAY["1 × payload bay<br/>servo latch + sensor"]
+  BAY -->|release sensor| FC
 
   classDef inhouse fill:#d8f3dc,stroke:#2d6a4f
   classDef sourced fill:#dbe9ff,stroke:#1d4ed8
   classDef open fill:#fff3bf,stroke:#b08900
-  class BAY,PM inhouse
-  class FC,GNSS,CC,CAM,MESH,R868,LID sourced
-  class ESC,BAT open
+  class BAY,REG inhouse
+  class FC,GNSS,TEL,CAM,RC sourced
+  class ESC,BAT,PM open
 ```
 
-Legend: green = designed in-house · blue = sourced, non-Chinese candidate · yellow = origin still open.
+Legend: green = designed in-house · blue = sourced per BOM · yellow = vendor still open.
 
-| Block | Candidate (recommendation) | Origin | Why |
-|---|---|---|---|
-| Frame, arms, bay, latch, PDB | Team design, CF laminate + CF-ABS (R01/R02 CAD) | India (in-house) | Mandatory (no RTF); indigenisation story |
-| Flight controller | ARKV6X (Pixhawk FMUv6X) running ArduCopter | US | Non-Chinese; replaces the Pixhawk 6C in the R01 BOM |
-| RTK GNSS | u-blox ZED-F9P module (e.g. ARK RTK GPS) | CH / US | cm-level position for geotag, drop and pad landing |
-| Companion | Raspberry Pi 5 + Hailo-8L (13 TOPS) | UK / IL | Onboard detector at ≥ 10 FPS, ~8 W, ~120 g |
-| Search camera | Raspberry Pi Camera Module 3 Wide (12 MP, 120° diag.) | UK / JP | Matches `CameraParams` (12 MP, ~120°) in `Fleet_manager.py` |
-| Rangefinder | LightWare LW20/C | ZA | True AGL for the geotag ray and the release height |
-| Mesh radio | Doodle Labs Mesh Rider (Mini OEM) | SG / US | One IP network for MAVLink, video and tasks |
-| Backup radio | RFD868x (multipoint firmware) | AU | Independent C2 path for heartbeat and recall |
-| Motors / ESCs / battery | 6S, 10 in class; prefer KDE Direct (US) or Indian-assembled packs | open | Thrust and endurance (see ARCHITECTURE.md §6) |
+| Block | Part (BOM) | Notes |
+|---|---|---|
+| Frame, gear, covers, bay, latch | Team design, CNC laminate / CF-ABS, 480 mm X | Mandatory (no RTF); indigenisation story |
+| Flight controller | Cube / Pixhawk on vibration mount + power module | Stock ArduCopter: AUTO, GUIDED, fence, RTL, GCS failsafe |
+| GNSS | Radiolink GNSS + compass on mast | RTK rover is an optional upgrade **[+BOM]** (ARCHITECTURE.md D4) |
+| Propulsion | 4 × 2808-class 1100–1300 KV, 8×4 in props, 4 × 6S 50–60 A ESC | ≈ 1.97 kg take-off mass, hover ~490 g per motor |
+| Battery | 6S 5000 mAh LiPo (111 Wh) | ≈ 15 min available vs ≈ 6 min planned |
+| Camera / video | **Walksnail Avatar Ascent Lite** camera/VTX, fixed downward mount | 1080p/720p, 147° FOV, ~35 ms link latency; feeds the ground detector |
+| Telemetry | MAVLink telemetry radio (multipoint recommended) | Position, attitude, AGL to the GCS at 20–50 Hz; missions and commands up |
+| RC link | RC receiver | Safety pilot only; never used in the mission (−50) |
+| Payload | 1 × bay: bottom door, servo latch, release sensor, ground safety lock | Released by `DO_SET_SERVO` from the GCS mission logic |
 
-- **One kit:** a single bottom-door bay (from the R01/R02 CAD) with a positive latch, a
-  closed/released sensor and a ground safety pin. The scout drops it on its first confirmed find
-  using its own camera for alignment (diagram 10).
-- **Camera:** the Camera Module 3 is rolling-shutter. At 7 m/s and 1/2000 s the blur is ~4 mm and
-  the skew is small; a global-shutter sensor stays an option if field tests show artefacts.
+- **Why the camera points straight down:** a fixed nadir view keeps the geotag maths simple
+  (pixel → ray → ground) and gives the same view used for drop alignment.
+- **Nothing to boot or crash:** with no companion, preflight is only FC, GNSS, telemetry and video.
 
 Rendered: [SVG](svg/02a-scout-hardware.svg) · [PNG](png/02a-scout-hardware.png)

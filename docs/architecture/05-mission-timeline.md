@@ -11,10 +11,10 @@ gantt
   dateFormat mm:ss
   axisFormat %M:%S
   section Setup (2 people)
-    Place 8 drones + power + RTK base       :s1, 00:00, 75s
+    Place 8 drones + power + VRX check      :s1, 00:00, 75s
     Load boundary + auto-plan 5 sectors     :s2, 01:15, 30s
     Upload + read back missions and fences  :s3, 01:45, 45s
-    Auto preflight + safety pins out        :s4, 02:30, 80s
+    Auto preflight + video delay calib      :s4, 02:30, 80s
     Reserve                                 :s5, 03:50, 70s
   section Scouts S1-S5
     Takeoff and transit                     :a1, 05:00, 60s

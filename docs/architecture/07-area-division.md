@@ -10,7 +10,7 @@ This runs once, automatically, inside the 5-minute setup. The operator only pick
 flowchart LR
   F[/"Boundary file<br/>KML / .poly / .waypoints"/] --> P["Parse + validate<br/>(boundary.py)"]
   P --> G["Inner geofence<br/>boundary − 8 m"]
-  P --> PAD["Pad position<br/>from RTK base"]
+  P --> PAD["Pad position<br/>from FC home"]
   G --> L["Lanes at 30 m swath<br/>(FleetManager)"]
   L --> S["Split into 5 sectors<br/>min makespan incl. transit"]
   PAD --> S
@@ -29,7 +29,8 @@ flowchart LR
   Flight time counts lane length, the transit from the pad and the number of turns. This is the
   existing `DronePlan.total_distance` balancing in `Fleet_manager.py` with a transit term added.
 - **Inner fence 8 m inside the boundary:** lanes stay ≥ 10 m inside it. The FC fence trips before a
-  real breach of the organiser boundary (−20 per breach).
+  real breach of the organiser boundary (−20 per breach), even with non-RTK GNSS error.
+- **Swath:** the planned swath is 30 m at 25 m AGL, the centre of the Walksnail Avatar Ascent Lite's 147° view, so every survivor is seen in ≥ 3 frames.
 - **Altitude layers:**
   - Scouts search at 25 m with a 2 m stagger.
   - Deliverers loiter and transit at 35 / 37 / 39 m and descend only over their target.

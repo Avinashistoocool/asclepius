@@ -2,50 +2,51 @@
 
 **Design-review row 3:** Drone Design & Indigenisation (20) · **Row 6:** Payload Delivery & Drop Accuracy (25)
 
-The deliverer uses the same frame, propulsion, flight controller, GNSS and radios as the scout
-(diagram 02a), so the spares and tuning are shared. It differs in three ways:
-- **Two payload bays.** D1 and D3 carry 2 kits; D2 carries 1 kit in the same airframe.
-- **A light downward alignment camera** instead of the 12 MP search camera.
-- **A Raspberry Pi 5 without the Hailo accelerator.** It only has to find one already-known person
-  directly below it, not search a whole sector.
+The deliverer is the scout airframe (diagram 02a) with a **second payload bay**: same frame,
+propulsion, Cube/Pixhawk, Radiolink GNSS, telemetry radio, RC receiver and **Walksnail Avatar
+Ascent Lite** camera/VTX. D1 and D3 carry 2 kits; D2 carries 1 kit in the same airframe.
+There is no onboard computer.
 
 ```mermaid
 flowchart LR
-  BAT["6S 6000 mAh<br/>battery"] --> PM["Power module<br/>+ PDB"]
-  PM --> ESC["4 × ESC + motors<br/>10 in props"]
-  PM --> CC
-  FC["Flight controller<br/>ArduCopter"]
-  FC -->|DShot| ESC
-  GNSS["RTK GNSS<br/>+ compass"] --> FC
-  LID["Downward LiDAR<br/>AGL"] --> FC
-  FC <-->|MAVLink UART| CC["Companion<br/>RPi 5 (no Hailo)"]
-  CAM["Downward camera<br/>alignment + live feed"] -->|CSI| CC
-  CC <-->|Ethernet| MESH["Mesh radio<br/>2.4 GHz"]
-  FC <-->|TELEM2| R868["868 MHz<br/>backup radio"]
-  FC -->|PWM| BAYS["2 × payload bay<br/>latch + sensor"]
+  BAT["6S 5000 mAh<br/>LiPo"] --> PM["Power module"]
+  PM --> ESC["4 × 6S ESC<br/>+ 2808 motors, 8 in"]
+  PM --> REG["Servo regulator<br/>+ VTX supply"]
+  FC["Cube / Pixhawk<br/>ArduCopter"]
+  PM --> FC
+  FC -->|PWM / DShot| ESC
+  GNSS["Radiolink GNSS<br/>+ compass on mast"] --> FC
+  RC["RC receiver<br/>safety pilot only"] --> FC
+  FC <-->|TELEM1| TEL["MAVLink<br/>telemetry radio"]
+  CAM["Walksnail Avatar<br/>Ascent Lite camera/VTX<br/>downward: live feed + alignment"]
+  REG --> CAM
+  REG --> BAYS
+  FC -->|SERVO 1, 2| BAYS["2 × payload bay<br/>servo latch + sensor"]
+  BAYS -->|release sensors| FC
 
   classDef inhouse fill:#d8f3dc,stroke:#2d6a4f
   classDef sourced fill:#dbe9ff,stroke:#1d4ed8
   classDef open fill:#fff3bf,stroke:#b08900
-  class BAYS,PM inhouse
-  class FC,GNSS,CC,CAM,MESH,R868,LID sourced
-  class ESC,BAT open
+  class BAYS,REG inhouse
+  class FC,GNSS,TEL,CAM,RC sourced
+  class ESC,BAT,PM open
 ```
 
-Legend: green = designed in-house · blue = sourced, non-Chinese candidate · yellow = origin still open.
+Legend: green = designed in-house · blue = sourced per BOM · yellow = vendor still open.
 
 | Block | Scout (02a) | Deliverer | Why different |
 |---|---|---|---|
-| Camera | 12 MP wide search camera | Pi Camera Module 3 (standard 75° FOV) | Narrow FOV gives more pixels on the target at 10 m; needed for the live feed (Rule 8.14) |
-| Companion | RPi 5 + Hailo-8L | RPi 5 only | Final alignment needs ~5 FPS on a 640 px crop around a known point, which the CPU can do |
-| Payload | 1 bay | 2 bays (D2 loaded with 1 kit) | Same bay module, mounted twice |
+| Payload | 1 bay | 2 bays (D2 loaded with 1 kit) | Same bay module, mounted twice; separate servo outputs |
+| Take-off mass | ≈ 1.97 kg | ≈ 2.23 kg (D2 ≈ 2.03 kg) | Extra bay + kit |
+| Camera | Walksnail Avatar Ascent Lite | Same | Rule 8.14 live feed from each drone; video-aligned drop |
 | Everything else | — | identical | One spare pool, one tuning baseline |
 
-- **Bays:** two independent bottom-door bays with separate latches, closed/released sensors and
-  ground safety pins. A drop is blocked unless the drone is in Deliver state, inside the fence and
-  at 3–6 m AGL.
-- **Open decision (ARCHITECTURE.md §4):** whether to fit the downward camera at all. The
-  recommendation is **yes**: the rules require a live feed from every drone, and the camera turns a
-  ~0.5 m GNSS-only drop into a ~0.3 m visually aligned drop.
+- **Bays:** two independent bottom-door bays, each with its own servo output, release sensor and
+  ground safety lock. The GCS only sends the release when the drone is in its Deliver state,
+    inside the fence and at 3–6 m AGL.
+- **Do deliverers need a camera? Yes** (ARCHITECTURE.md §4). Rule 8.14 asks for a live feed from
+  each drone, and the camera is what lets the GCS centre the survivor before release, which puts
+  drops in Zone A without RTK. If 8 digital channels cannot coexist, the fallback is a light
+  analog 5.8 GHz camera/VTX on the deliverers (ARCHITECTURE.md §5.1).
 
 Rendered: [SVG](svg/02b-deliverer-hardware.svg) · [PNG](png/02b-deliverer-hardware.png)
