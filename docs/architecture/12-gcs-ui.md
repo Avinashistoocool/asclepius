@@ -13,12 +13,12 @@ flowchart TB
   end
   subgraph MID["Main area"]
     direction LR
-    MAP["Mission map<br/>boundary · fence · sectors<br/>drone tracks · survivor pins"]
-    VID["Video wall<br/>6 live feeds + boxes"]
+    MAP["Mission map<br/>boundary · fence · 5 sectors<br/>staging · tracks · survivor pins"]
+    VID["Video wall 8 feeds<br/>5 scout + 3 deliverer"]
   end
   subgraph BOT["Bottom panels"]
     direction LR
-    CARDS["Drone cards ×6<br/>mode · battery · link · task · kits"]
+    CARDS["Drone cards ×8<br/>role · mode · battery · link · task · kits"]
     SURV["Survivor table<br/>id · lat/lon · σ · status · drone"]
     LOG["Event log<br/>+ mission report export"]
   end
@@ -28,16 +28,18 @@ flowchart TB
 | Rule 8.14 item | Where it is shown |
 |---|---|
 | Mission status | Top bar state (SETUP / READY / RUNNING / RECALL / DONE) |
-| Live camera feed from each drone | Video wall, 6 tiles, detection boxes overlaid |
+| Live camera feed from each drone | Video wall with 8 tiles: scouts with detection boxes, deliverers with the alignment overlay |
 | Position of each drone | Map icons and tracks, drone cards |
-| Assigned search area or task | Map sectors in drone colours, task on each card |
+| Assigned search area or task | Map sectors in scout colours, staging point for deliverers, task on each card |
 | Detected and geotagged survivors | Map pins + survivor table (candidate grey, confirmed red, delivered green) |
-| Survival-kit delivery status | Survivor table status + kits left on each card |
+| Survival-kit delivery status | Survivor table status + kits left on each card (scouts 1, deliverers 2 / 1 / 2) |
 | Communication and system health | Top bar link / RTK, per-card mesh / 868 MHz RSSI, battery |
 | Consolidated progress and reporting | Progress bar, event log, end-of-mission report (CSV + KML) |
 
 - **Intervention-proof:** after START, every control except RECALL and ABORT is locked (no
   waypoint, mode or payload buttons), so a slip cannot cost −50.
+- **Grouped by role:** the scouts' cards and tiles sit on the left and the deliverers' on the
+  right, so the operator can read search progress and delivery progress at a glance.
 - **Built on** `swarm_lab/dashboard.py` (Leaflet map, drone cards, alerts, tlogs), served locally
   with offline map tiles; one laptop, one screen.
 

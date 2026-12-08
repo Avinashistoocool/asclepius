@@ -1,8 +1,10 @@
-# 07 · Area division (boundary file → per-drone sectors)
+# 07 · Area division (boundary file → 5 search sectors)
 
 **Design-review row 4:** Multi-Drone Collaboration & Task Allocation (30) · **Rule 8.15:** area allocation
 
-Runs once, automatically, inside the 5-minute setup. The operator only picks the file.
+This runs once, automatically, inside the 5-minute setup. The operator only picks the file.
+- **Scouts:** the field is split into **5 search sectors**, one per scout.
+- **Deliverers:** they get no sector. Each one gets a staging loiter point and altitude layer.
 
 ```mermaid
 flowchart LR
@@ -10,25 +12,31 @@ flowchart LR
   P --> G["Inner geofence<br/>boundary − 8 m"]
   P --> PAD["Pad position<br/>from RTK base"]
   G --> L["Lanes at 30 m swath<br/>(FleetManager)"]
-  L --> S["Split into 6 sectors<br/>min makespan incl. transit"]
+  L --> S["Split into 5 sectors<br/>min makespan incl. transit"]
   PAD --> S
-  S --> A["Altitude layers<br/>25 m + stagger"]
+  G --> ST["Staging point<br/>field centroid"]
+  S --> A["Altitude layers<br/>scouts 25 m + stagger<br/>deliverers 35–39 m"]
+  ST --> A
   A --> W["Per-drone mission<br/>(ardupilot_export)"]
   W --> U["Upload + read back<br/>mission, fence, params"]
-  U --> OK{"All 6<br/>verified?"}
+  U --> OK{"All 8<br/>verified?"}
   OK -->|yes| RDY["UI: READY<br/>START enabled"]
-  OK -->|no| RE["Re-split for<br/>healthy drones"]
+  OK -->|no| RE["Re-split for<br/>healthy scouts"]
   RE --> W
 ```
 
-- **Makespan, not area:** sectors are balanced on *flight time* (lane length + transit from the
-  pad + turn count), so the far sectors are smaller. This is the existing `DronePlan.total_distance`
-  balancing in `Fleet_manager.py` with a transit term added.
-- **Inner fence 8 m inside the boundary** (lanes stay ≥ 10 m inside): the FC fence trips before a
-  real breach (−20 per breach). The rulebook fence is the organiser boundary itself.
-- **Altitude layers:** each drone searches at 25 m plus a 2 m stagger and transits/RTLs on its
-  own layer (`RTL_ALT` stagger already produced by the exporter), so paths that cross cannot collide.
-- **Degraded start:** if one drone fails preflight, the plan is re-split over the rest before START
-  (setup-time action, not an in-mission intervention).
+- **Makespan, not area:** sectors are balanced on *flight time*, so the far sectors are smaller.
+  Flight time counts lane length, the transit from the pad and the number of turns. This is the
+  existing `DronePlan.total_distance` balancing in `Fleet_manager.py` with a transit term added.
+- **Inner fence 8 m inside the boundary:** lanes stay ≥ 10 m inside it. The FC fence trips before a
+  real breach of the organiser boundary (−20 per breach).
+- **Altitude layers:**
+  - Scouts search at 25 m with a 2 m stagger.
+  - Deliverers loiter and transit at 35 / 37 / 39 m and descend only over their target.
+  - Each drone transits and RTLs on its own layer (`RTL_ALT` stagger already comes from the
+    exporter), so crossing paths cannot collide.
+- **Degraded start:** if a scout fails preflight, the field is re-split over 4 scouts before START.
+  If a deliverer fails, its kits are lost, but scouts with unused kits can still take drops. Both
+  are setup-time actions, not in-mission interventions.
 
 Rendered: [SVG](svg/07-area-division.svg) · [PNG](png/07-area-division.png)

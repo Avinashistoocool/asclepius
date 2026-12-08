@@ -2,9 +2,12 @@
 
 **Design-review row 2:** Overall Mission Architecture & System Design (20) · **Flight:** multi-drone (50), single GCS (50)
 
-One swarm, one brain, one screen. Six identical Asclepius R02 drones each scout their own
-sector *and* carry two kits. Perception runs on each drone; coordination (sectors, survivor
-fusion, delivery allocation, safety) runs in one Mission Manager on the single GCS.
+One swarm, one brain, one screen. The swarm has **8 drones of two types**:
+- **5 scouts (S1–S5):** each searches its own sector with a search camera and carries **1 kit**.
+- **3 deliverers (D1–D3):** they carry **2, 1 and 2 kits** and deliver to the survivors the scouts find.
+
+That gives 10 kits for up to 10 survivors. Perception runs on the drones. Coordination (sectors,
+survivor fusion, delivery allocation, safety) runs in one Mission Manager on the single GCS.
 
 ```mermaid
 flowchart LR
@@ -15,14 +18,16 @@ flowchart LR
     UI["Mission Control UI"]
     MM["Mission Manager<br/>sectors · survivors · tasks"]
     RTK["RTK base<br/>(on pad)"]
-    MESH["Mesh ground node<br/>2.4 GHz, mast"]
-    BK["868 MHz backup<br/>ground radio"]
+    RAD["Mesh node 2.4 GHz<br/>+ 868 MHz backup"]
   end
 
-  subgraph FLEET["Fleet: 6 × R02 (identical, 2 kits each)"]
-    D1["R02-1"]
-    D2["R02-2"]
-    DN["R02-3 … R02-6"]
+  subgraph SC["5 scouts (search camera + 1 kit)"]
+    S1["S1"]
+    SN["S2 … S5"]
+  end
+
+  subgraph DL["3 deliverers (2 + 1 + 2 kits)"]
+    D1["D1 · D2 · D3"]
   end
 
   SV(("Survivors<br/>≤ 10"))
@@ -31,18 +36,19 @@ flowchart LR
   OP --> UI
   UI <--> MM
   RTK -->|RTCM| MM
-  MM <--> MESH
-  MM <--> BK
-  MESH <-->|MAVLink · video · tasks| D1 & D2 & DN
-  BK -.->|heartbeat · recall| D1 & D2 & DN
-  D1 & D2 & DN -->|detect · geotag · drop| SV
+  MM <--> RAD
+  RAD <-->|MAVLink · video · tasks| S1 & SN & D1
+  S1 & SN -->|detect · geotag · first drop| SV
+  D1 -->|remaining drops| SV
 ```
 
-- **Homogeneous fleet:** any drone can scout or deliver, so allocation is dynamic and losing a
-  drone degrades the mission instead of ending it. 6 × 2 = 12 kits for 10 survivors.
-- **Edge perception, central coordination:** detection uses full-resolution frames onboard; the
-  GCS fuses detections from all drones and assigns drops, so there is exactly one mission system.
-- **Two independent links:** IP mesh for data and video, 868 MHz for heartbeat and recall.
-- **No external network:** every link is a local radio; nothing touches GSM, LTE, internet or cloud.
+- **Role split:** scouts give full coverage quickly, and each drops its own kit on its first
+  confirmed find. Deliverers wait at a central staging point and take every remaining survivor.
+- **Edge perception, central coordination:** detection uses full-resolution frames on board. The
+  GCS fuses detections from all scouts into one survivor list and assigns every drop.
+- **Two independent links:** an IP mesh for data and video, and 868 MHz for heartbeat and recall.
+- **Live feed from every drone:** deliverers carry a downward camera too (see the open decision in
+  ARCHITECTURE.md §4), so the GCS shows 8 feeds.
+- **No external network:** every link is a local radio. Nothing touches GSM, LTE, internet or cloud.
 
 Rendered: [SVG](svg/01-system-overview.svg) · [PNG](png/01-system-overview.png)

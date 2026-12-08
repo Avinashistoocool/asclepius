@@ -14,9 +14,9 @@ flowchart TB
     RT["MAVLink router"]
   end
 
-  subgraph DRONE["Each R02"]
+  subgraph DRONE["Each drone (scout or deliverer)"]
     AG["Drone Agent<br/>task executor"]
-    PER["Perception<br/>detector on Hailo, geotag"]
+    PER["Perception<br/>search detector or<br/>alignment detector"]
     VID["Video encoder<br/>H.264"]
     AP["ArduCopter<br/>AUTO/GUIDED, fence, RTL"]
   end
@@ -39,14 +39,15 @@ flowchart TB
 |---|---|---|
 | Planner + exporter | `swarm_lab/` planners, `ardupilot_export.py` (fence, `RTL_ALT` stagger, upload with read-back) | Sector split by makespan including pad transit |
 | FleetManager | `Fleet_manager.py` `FleetManager`, `CameraParams` | Per-drone sector ownership; live re-split on drone loss |
-| TaskAllocator | `Fleet_manager.py` `TargetManager` (CONTINUOUS / TWO_WAVE) | Homogeneous fleet, capacity 2, insertion cost, re-assignment |
-| Perception | `NIDAR_YOLO.py` (YOLO-World `person`) | Closed-set aerial person model compiled for Hailo; pose-synced geotag |
+| TaskAllocator | `Fleet_manager.py` `TargetManager` (CONTINUOUS / TWO_WAVE) | Two roles (5 scouts × 1 kit, deliverers 2 / 1 / 2), finder drops first, min-cost assignment, re-assignment |
+| Perception | `NIDAR_YOLO.py` (YOLO-World `person`) | Scouts: closed-set aerial person model compiled for Hailo, pose-synced geotag. Deliverers: CPU detector on a crop for final alignment |
 | Mission Control UI | `swarm_lab/dashboard.py` (Leaflet map, drone cards, RTL buttons) | Video wall, survivor table, intervention-proof control lock |
-| Drone Agent | new | Drop legs in GUIDED, visual alignment, bay control, task acks |
+| Drone Agent | new | One agent for both roles (role set by `SYSID_THISMAV`): drop legs in GUIDED, visual alignment, bay control, task acks |
 
 - **ArduCopter owns flight safety.** The agent only *requests* behaviour (mission items, GUIDED
   targets). If the companion dies, the FC keeps flying its uploaded mission and then RTLs.
 - **The GCS owns coordination.** Drones never accept tasks from each other.
+- **No ROS.** The companion runs a plain Python agent with pymavlink over the mesh; see decision D12 in ARCHITECTURE.md.
 - **Offline everything:** model weights, map tiles (pre-cached satellite tiles for the venue) and
   Python wheels live on the laptop.
 
