@@ -22,7 +22,8 @@ down, and servo-latched payload bays.
   **Walksnail VRX → HDMI → USB capture card → GCS laptop**. The laptop runs the person detector
   (`NIDAR_YOLO.py`) on all 8 feeds and shows them on the one operator screen.
 - **Geotag on the ground:** each frame's capture time is matched to buffered MAVLink telemetry
-  (position, attitude, AGL), corrected for a calibrated video-pipeline delay.
+  (position, attitude, AGL), corrected for a calibrated per-chain video delay (LED blink at setup,
+  drift-checked in flight). The Walksnail OSD, read by a tiny OCR, is the backup (D13).
 - **Tasks and drops from the GCS:** the Mission Manager plans sectors, fuses detections, allocates
   drops and sends every task as MAVLink mission items or GUIDED commands. The kit is released by
   **`MAV_CMD_DO_SET_SERVO`**, sent automatically by the mission logic, never by the operator.
@@ -48,6 +49,7 @@ down, and servo-latched payload bays.
 | 07 | [Area division](07-area-division.md) | Collaboration & task allocation (30) | multi-drone 50, geofence penalties |
 | 08 | [Task allocation](08-task-allocation.md) | Collaboration & task allocation (30) | drops 200, fast bonus 50 |
 | 09 | [Detection & geotag (ground pipeline)](09-detection-geotag.md) | Detection & geotag accuracy (30) | detect + geotag 250 |
+| 09b | [Frame-to-pose sync: calibrated delay + OSD OCR backup](09b-frame-sync.md) | Detection & geotag accuracy (30), Failsafe (15) | detect + geotag 250 |
 | 10 | [Delivery sequence](10-delivery-sequence.md) | Payload drop accuracy (25) | drops 200 (Zone A) |
 | 11 | [Failsafe](11-failsafe.md) | Failsafe & safety (15) | crash / fence / pad penalties |
 | 12 | [GCS UI](12-gcs-ui.md) | GCS (20) | single GCS 50 |
@@ -70,6 +72,7 @@ Rendered images: [`svg/`](svg/) and [`png/`](png/). The poster PNG is about 3,20
 | D10 | **Automatic recall at T+14:00, bonus guard at T+12:00** | Protects the 50-point fast bonus. |
 | D11 | **No internet, cellular or cloud anywhere in the loop** | Required by Rule 8.17. Offline map tiles; all compute is on the GCS laptop. |
 | D12 | **No ROS: ROS is moot because there is no onboard computer.** The drones run stock ArduCopter; all coordination is GCS-side Python + pymavlink | See "Why not ROS 2" below. |
+| D13 | **Frame-to-pose sync: calibrated per-chain video delay + MAVLink pose interpolation (primary); Walksnail OSD read by a tiny OCR (backup)** | Every geotag (250 pts) depends on knowing the pose at the moment a frame was exposed, and with no onboard computer the frame carries no pose. **Primary:** delay per drone · VRX · capture card, measured at setup by blinking a small LED [+BOM, ~3 g] in the camera view over MAVLink, re-checked every 10 s in flight; timing error ≈ 25 ms ≈ 0.18 m. **Backup:** ArduPilot MSP DisplayPort (`OSD_TYPE 5`) puts lat/lon/alt/heading/roll/pitch in one masked corner; template-matching OCR (< 1 ms, CPU, ≤ 1 MB) gives geotags when telemetry drops (σ ≈ 2.5–3.5 m) and an independent online delay estimate. Two independent paths also strengthen the failsafe story (row 9). Whether the VRX HDMI carries the OSD is a week-1 bench test. Details: [09b](09b-frame-sync.md). |
 
 ### D12. Why not ROS 2 (defence for judges)
 
@@ -173,7 +176,8 @@ HDMI → USB capture card → GCS laptop**. Eight of these must run at once.
 | Ground-side detection latency | ≈ 100–160 ms. Tag with frame time, not processing time; require ≥ 3 frames; GPU laptop mandatory. |
 | 8 video channels | Below 8 clean in practice. Bench-test first; scouts get the clean channels; analog fallback for deliverers (§5.1). |
 | 8 USB capture cards | 720p MJPEG, 2 powered hubs × 4 on separate root ports; capture box as fallback (§5.2, §5.4). |
-| Geotag accuracy without onboard sync | Stream `GLOBAL_POSITION_INT`, `ATTITUDE` and `DISTANCE_SENSOR` at 20–50 Hz and interpolate at frame time. Calibrate the video delay once per setup by flashing the drone's LED or toggling a servo in view. Expected ≈ 1.5–2.5 m on the BOM GNSS, ≈ 0.5 m with RTK [+BOM]. |
+| Geotag accuracy without onboard sync | Stream `GLOBAL_POSITION_INT`, `ATTITUDE` and `DISTANCE_SENSOR` at 20–50 Hz and interpolate at frame time minus a per-chain delay (LED-blink calibration at setup, drift check every 10 s). Backup: OSD OCR (D13, [09b](09b-frame-sync.md)). Expected ≈ 1.4 m per frame on BOM GNSS, ≈ 0.5 m with RTK [+BOM]. |
+| Walksnail VRX HDMI may not carry the OSD | Week-1 bench test. If absent, the backup path is dropped and the primary path plus the LED heartbeat stands alone. |
 | Deliverers without cameras | Not acceptable: Rule 8.14 requires a feed from each drone, and D8 needs the image. Fit cameras (§4). |
 | Video lost during a drop | Hold at 6 m for up to 5 s, then drop on GNSS only (Zone B/C) rather than lose the kit; log it. |
 | Lost telemetry | ArduCopter GCS failsafe → RTL after 10 s; scouts continue their uploaded AUTO sector first. |
@@ -190,7 +194,7 @@ scale readings as parts arrive.
 | Cube/Pixhawk + vibration mount, 4 × 6S ESC, power module, Radiolink GNSS + mast, RC receiver, MAVLink telemetry radio | 250 | 250 |
 | Walksnail Avatar Ascent Lite camera/VTX + antenna + downward mount | 40 | 40 |
 | Payload bay(s): door, servo latch, release sensor, safety lock (65 g each) | 65 (1) | 130 (2) |
-| Harness, servo regulator | 100 | 100 |
+| Harness, servo regulator, calibration LED [+BOM, ~3 g] | 100 | 100 |
 | 6S 5000 mAh LiPo | 750 | 750 |
 | **Dry mass** | **1,765** | **1,830** |
 | Kits (200 g each) | 200 (1) | 400 (2) |

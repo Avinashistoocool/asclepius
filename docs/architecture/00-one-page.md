@@ -17,7 +17,10 @@ flowchart TB
     subgraph PER["Perception (GPU)"]
       direction TB
       CW["Capture workers ×8<br/>stamp t_capture"] --> DET["YOLOv8n detector<br/>batched, 8–10 fps/feed"]
-      DET --> GEO["Geotagger<br/>pose @ t − delay"]
+      DET --> GEO["Geotagger<br/>pose @ t − d_chain"]
+      FS["Frame sync<br/>per-chain delay, LED calib,<br/>drift check every 10 s"] --> GEO
+      OCR["OSD OCR backup<br/>template match, CPU<br/>lat, lon, alt, hdg"] -.->|telemetry lost| GEO
+      OCR -.->|delay re-estimate| FS
       GEO --> SDB[("Survivor DB<br/>fuse, dedupe")]
     end
     subgraph MIS["Mission + autonomy"]
@@ -33,6 +36,7 @@ flowchart TB
       MR["MAVLink router<br/>SYSID 1–8"]
     end
     HUB --> CW
+    CW -->|OSD corner| OCR
     SDB --> TA
     FM --> TA
     SDB --> UI
@@ -58,7 +62,8 @@ flowchart TB
     S3["Cube / Pixhawk<br/>ArduCopter AUTO + GUIDED"]
     S4["Radiolink GNSS<br/>RTK rover [+BOM]"]
     S5["Telemetry radio<br/>+ RC receiver"]
-    S6["Walksnail Avatar<br/>Ascent Lite, nadir"]
+    S6["Walksnail Avatar<br/>Ascent Lite, nadir<br/>MSP DisplayPort OSD"]
+    S8["Calibration LED<br/>in view [+BOM]"]
     S7["1 servo bay<br/>1 kit, 200 g"]
   end
 
@@ -72,7 +77,7 @@ flowchart TB
 
   subgraph Z5["⑤ MISSION PHASES"]
     direction LR
-    P0["Setup ≤ 5 min<br/>load boundary, delay calib"] --> P1["Launch<br/>staggered, layers"]
+    P0["Setup ≤ 5 min<br/>load boundary,<br/>LED delay calib ×8"] --> P1["Launch<br/>staggered, layers"]
     P1 --> P2["Search<br/>5 sectors, 25 m, 30 m swath"]
     P2 --> P3["Detect + geotag<br/>on GCS"]
     P3 --> P4["Allocate<br/>nearest free kit"]
@@ -95,7 +100,7 @@ flowchart TB
     N1["Fleet AUW<br/>16.3 / 25 kg<br/>8.7 kg margin"]
     N2["All landed<br/>T+9:00 / 15:00<br/>fast bonus"]
     N3["Drop<br/>≈ 0.4 m → Zone A<br/>video-aligned"]
-    N4["Geotag<br/>≈ 1.4 m BOM GNSS<br/>≈ 0.5 m RTK"]
+    N4["Geotag<br/>≈ 1.4 m BOM GNSS<br/>≈ 0.5 m RTK<br/>sync ≈ 25 ms ≈ 0.18 m"]
     N5["Video chain<br/>8 cards / 2 hubs<br/>100–160 ms"]
     N6["8 drones<br/>10 kits / 10 survivors"]
   end
@@ -123,9 +128,9 @@ flowchart TB
   classDef fail fill:#fee2e2,stroke:#b91c1c,color:#0f172a
   classDef num fill:#0f172a,stroke:#0f172a,color:#ffffff
   class VRX,CAPC,HUB ground
-  class CW,DET,GEO,SDB,PLN,FM,TA,DC,SS,UI,BTN,MR gcs
+  class CW,DET,GEO,FS,OCR,SDB,PLN,FM,TA,DC,SS,UI,BTN,MR gcs
   class L1,L2,L3,L4 comms
-  class S1,S2,S3,S4,S5,S6,S7 scout
+  class S1,S2,S3,S4,S5,S6,S7,S8 scout
   class D1,D2,D3,D4 deliv
   class P0,P1,P2,P3,P4,P5,P6 phase
   class F1,F2,F3,F4,F5,F6 fail
