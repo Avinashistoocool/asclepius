@@ -1,58 +1,62 @@
 # 00 · Asclepius RescueSwarm: the whole system on one page
 
-**Design-review row 1:** System Architecture (20), with links to every other row · v0.3, matches the team BOM (no companion computer)
+**Design-review row 1:** System Architecture (20), with links to every other row · v0.4, matches the team BOM (no onboard computer); software stack SANJEEVANI
 
 This is a single dense poster meant for a design-review slide. Each zone is covered in detail in
-diagrams 01–12. High-resolution renders: [PNG](png/00-one-page.png) · [SVG](svg/00-one-page.svg)
+diagrams 01–12; the software is detailed in [../software/SANJEEVANI.md](../software/SANJEEVANI.md).
+Preset shown: **5+3** (the fleet YAML also supports 3+2).
+High-resolution renders: [PNG](png/00-one-page.png) · [SVG](svg/00-one-page.svg)
 
 ```mermaid
 flowchart TB
-  subgraph Z1["① GROUND CONTROL STATION: one laptop, one operator (Rules 8.13, 8.14)"]
+  subgraph Z1["① GCS: one offline laptop, one operator, localhost only (Rules 8.13, 8.14, 8.17)"]
     direction LR
-    subgraph RX["Video ingest ×8"]
+    subgraph RX["Video ingest: one receiver per drone"]
       direction TB
-      VRX["8× Walksnail VRX"] -->|HDMI| CAPC["8× USB capture card"]
-      CAPC --> HUB["2 powered USB hubs<br/>4 cards each, separate ports"]
+      VRX["5× Walksnail VRX<br/>(scouts)"] -->|HDMI| CAPC["5× HDMI USB capture"]
+      ARX["3× analog 5.8 GHz RX<br/>(deliverers)"] -->|composite| CAPA["3× analog USB capture"]
+      CAPC --> HUB["2 powered USB hubs<br/>separate root ports"]
+      CAPA --> HUB
     end
-    subgraph PER["Perception (GPU)"]
+    subgraph PER["Perception: Garuda + Kala (GPU)"]
       direction TB
-      CW["Capture workers ×8<br/>stamp t_capture"] --> DET["YOLOv8n detector<br/>batched, 8–10 fps/feed"]
-      DET --> GEO["Geotagger<br/>pose @ t − d_chain"]
-      FS["Frame sync<br/>per-chain delay, LED calib,<br/>drift check every 10 s"] --> GEO
-      OCR["OSD OCR backup<br/>template match, CPU<br/>lat, lon, alt, hdg"] -.->|telemetry lost| GEO
+      CW["Garuda grab threads ×N<br/>latest frame, t_capture"] --> DET["Garuda YOLO<br/>1280 px or 2×2 tiles"]
+      DET --> GEO["Garuda geotag<br/>ray-cast at t − d_chain"]
+      FS["Kala frame sync<br/>LED delay calib,<br/>drift check every 10 s"] --> GEO
+      OCR["Kala OSD OCR backup<br/>Walksnail only, CPU"] -.->|telemetry lost| GEO
       OCR -.->|delay re-estimate| FS
-      GEO --> SDB[("Survivor DB<br/>fuse, dedupe")]
     end
-    subgraph MIS["Mission + autonomy"]
+    subgraph MIS["Mission: SANJEEVANI core"]
       direction TB
-      PLN["Planner<br/>boundary → 5 sectors"] --> FM["FleetManager<br/>8 drone states"]
-      TA["TaskAllocator<br/>scout own kit, then deliverers"] --> DC["Delivery controller<br/>align + DO_SET_SERVO"]
-      SS["Safety Supervisor<br/>fence, battery, clock, spacing"]
+      PLN["Vishwakarma<br/>boundary → sectors,<br/>8 m keep-out"] --> BR[("Brahma<br/>state store + journal<br/>survivors, tasks, phase")]
+      BR --> TA["Dhanvantari<br/>Hungarian assign,<br/>nadir re-tag + drop"]
+      SS["Vishnu<br/>auto-restart · fence · battery ·<br/>staggered RTL · landing queue"]
+      SM["Smriti<br/>tlogs · journal · MP4 · replay"]
     end
-    subgraph OPS["Operator + links"]
+    subgraph OPS["Operator + link"]
       direction TB
-      UI["Unified UI: map, 8 feeds,<br/>tags, kits, health, progress"]
+      UI["Sanjaya UI (localhost)<br/>offline map, N video tiles,<br/>tags, kits, health, progress"]
       BTN["LOAD · START ·<br/>RECALL · ABORT only"]
-      MR["MAVLink router<br/>SYSID 1–8"]
+      MR["Narada MAVLink router<br/>SYSID 1–8, pose 10 Hz / 2 Hz"]
     end
     HUB --> CW
     CW -->|OSD corner| OCR
-    SDB --> TA
-    FM --> TA
-    SDB --> UI
-    FM --> UI
-    BTN --> FM
-    DC --> MR
-    FM --> MR
+    GEO --> BR
+    BR --> UI
+    BR --> SM
+    BTN --> SS
+    TA --> MR
     SS --> MR
+    MR --> FS
   end
 
-  subgraph Z2["② LINKS: no GSM, LTE, Wi-Fi internet or cloud (Rule 8.17)"]
+  subgraph Z2["② LINKS: local radios only, no GSM, LTE, internet or cloud (Rule 8.17)"]
     direction LR
-    L1["MAVLink telemetry<br/>multipoint radio, 1 ground node<br/>missions, GUIDED, servo, heartbeat"]
-    L2["8× Walksnail 5.8 GHz video<br/>~4–6 clean channels → see ⑦"]
-    L3["RC 2.4 GHz<br/>safety pilot only"]
-    L4["RTCM via telemetry<br/>local RTK base [+BOM]"]
+    L1["MAVLink telemetry<br/>multipoint radio, 1 ground node<br/>missions, position targets, servo"]
+    L2["5× Walksnail, 10 MHz mode<br/>5.725–5.829 GHz (bench test)"]
+    L3["3× analog 5.8 GHz<br/>deliverers, outside Walksnail band"]
+    L4["RC 2.4 GHz safety pilot<br/>RC failsafe enabled"]
+    L5["RTCM via telemetry<br/>local RTK base [+BOM]"]
   end
 
   subgraph Z3["③ SCOUT ×5 (SYSID 1–5): plain ArduCopter, 1,965 g"]
@@ -67,52 +71,53 @@ flowchart TB
     S7["1 servo bay<br/>1 kit, 200 g"]
   end
 
-  subgraph Z4["④ DELIVERER ×3 (SYSID 6–8): same airframe, 2,030–2,230 g"]
+  subgraph Z4["④ DELIVERER ×3 (SYSID 6–8): same airframe, 2,015–2,215 g"]
     direction LR
-    D1["Same frame, FC,<br/>GNSS, radios"]
-    D2["Walksnail Avatar<br/>Ascent Lite (Rule 8.14)"]
+    D1["Same frame, FC,<br/>GNSS, radios, LED"]
+    D2["Analog camera<br/>+ 25 mW VTX (Rule 8.14)"]
     D3["2 / 1 / 2 servo bays<br/>5 kits"]
-    D4["Staging hover<br/>near pad, 30 m"]
+    D4["Staging loiter<br/>field centre, 35–39 m"]
   end
 
-  subgraph Z5["⑤ MISSION PHASES"]
+  subgraph Z5["⑤ MISSION PHASES (Brahma)"]
     direction LR
-    P0["Setup ≤ 5 min<br/>load boundary,<br/>LED delay calib ×8"] --> P1["Launch<br/>staggered, layers"]
-    P1 --> P2["Search<br/>5 sectors, 25 m, 30 m swath"]
+    P0["Setup ≤ 5 min<br/>LOAD boundary, plan,<br/>LED delay calib"] --> P1["Launch<br/>staggered, layers"]
+    P1 --> P2["Search<br/>N sectors, 25 m, 30 m swath"]
     P2 --> P3["Detect + geotag<br/>on GCS"]
-    P3 --> P4["Allocate<br/>nearest free kit"]
-    P4 --> P5["Deliver<br/>align 6 m, drop 4 m"]
-    P5 --> P6["RTL<br/>own pad slot"]
+    P3 --> P4["Allocate<br/>Hungarian, per event"]
+    P4 --> P5["Deliver<br/>nadir re-tag, 0.3 m aim,<br/>drop at ~3 m"]
+    P5 --> P6["RTL<br/>staggered, one-at-a-time landing"]
   end
 
-  subgraph Z6["⑥ FAILSAFES: FC layer + GCS layer (Rule 8.19)"]
+  subgraph Z6["⑥ FAILSAFES: FC layer + Vishnu layer (Rule 8.19)"]
     direction LR
-    F1["Telemetry lost 10 s<br/>→ RTL (FC)"]
-    F2["Video lost<br/>→ hold drop, RTL 20 s"]
+    F1["Telemetry lost<br/>→ continue AUTO (FS_OPTIONS)"]
+    F2["Video lost<br/>→ continue AUTO, re-sweep"]
     F3["Battery low → RTL<br/>critical → LAND"]
-    F4["Inner fence 8 m<br/>+ FC fence → RTL"]
-    F5["GNSS / EKF lost<br/>→ LAND"]
-    F6["T+14:00 or RECALL<br/>→ all RTL; ABORT → LAND"]
+    F4["FC fence 3–4 m → RTL<br/>8 m planner keep-out"]
+    F5["GNSS / EKF or RC lost<br/>→ LAND"]
+    F6["T+14:00 or RECALL → RTL<br/>ABORT → LAND; crash → restart"]
   end
 
   subgraph Z7["⑦ KEY NUMBERS"]
     direction LR
     N1["Fleet AUW<br/>16.3 / 25 kg<br/>8.7 kg margin"]
     N2["All landed<br/>T+9:00 / 15:00<br/>fast bonus"]
-    N3["Drop<br/>≈ 0.4 m → Zone A<br/>video-aligned"]
-    N4["Geotag<br/>≈ 1.4 m BOM GNSS<br/>≈ 0.5 m RTK<br/>sync ≈ 25 ms ≈ 0.18 m"]
-    N5["Video chain<br/>8 cards / 2 hubs<br/>100–160 ms"]
-    N6["8 drones<br/>10 kits / 10 survivors"]
+    N3["Drop<br/>≈ 0.4 m → Zone A<br/>nadir re-tag"]
+    N4["Geotag<br/>≈ 1.4 m BOM GNSS<br/>≈ 0.5 m RTK<br/>sync ≈ 25 ms"]
+    N5["Video to geotag<br/>8 cards / 2 hubs<br/>115–175 ms"]
+    N6["Fleet YAML<br/>5+3 or 3+2<br/>10 kits / 10 survivors"]
   end
 
   MR <==> L1
   L1 <==> S5
   L1 <==> D1
   S6 -.-> L2
-  D2 -.-> L2
+  D2 -.-> L3
   L2 -.-> VRX
-  L3 -.-> S5
-  L4 -.-> L1
+  L3 -.-> ARX
+  L4 -.-> S5
+  L5 -.-> L1
 
   Z3 ~~~ Z5
   Z4 ~~~ Z6
@@ -127,9 +132,9 @@ flowchart TB
   classDef phase fill:#fef9c3,stroke:#a16207,color:#0f172a
   classDef fail fill:#fee2e2,stroke:#b91c1c,color:#0f172a
   classDef num fill:#0f172a,stroke:#0f172a,color:#ffffff
-  class VRX,CAPC,HUB ground
-  class CW,DET,GEO,FS,OCR,SDB,PLN,FM,TA,DC,SS,UI,BTN,MR gcs
-  class L1,L2,L3,L4 comms
+  class VRX,ARX,CAPC,CAPA,HUB ground
+  class CW,DET,GEO,FS,OCR,PLN,BR,TA,SS,SM,UI,BTN,MR gcs
+  class L1,L2,L3,L4,L5 comms
   class S1,S2,S3,S4,S5,S6,S7,S8 scout
   class D1,D2,D3,D4 deliv
   class P0,P1,P2,P3,P4,P5,P6 phase
@@ -138,7 +143,12 @@ flowchart TB
 ```
 
 **How to read it**
-- **Solid thick arrows:** MAVLink, carrying all commands and telemetry.
+- **Thick solid arrows:** MAVLink, carrying all commands and telemetry.
 - **Dotted arrows:** video and RC.
-- **The drones only fly:** every decision (detect, geotag, allocate, drop) is made in zone ①.
+- **The drones only fly.** Every decision (detect, geotag, allocate, drop) is made in zone ① by the
+  SANJEEVANI modules.
+- **Everything is on one laptop.**
+  - Bus, DB and UI are bound to localhost.
+  - Map tiles and model weights are cached offline.
+  - Nothing is remote.
 - **[+BOM]:** an addition beyond the current team BOM.

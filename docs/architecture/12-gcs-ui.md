@@ -1,46 +1,56 @@
-# 12 · Mission Control UI layout (single GCS, single operator)
+# 12 · Sanjaya operator UI layout (single GCS, single operator)
 
 **Design-review row 8:** GCS, Mission Map & Multi-Drone Status Reporting (20) · **Flight:** single GCS (50) · **Rule 8.14**
+
+**Sanjaya** is SANJEEVANI's UI, named after the narrator who described the whole battlefield to the
+blind king. It is a browser page:
+- served by the GCS laptop on **localhost**;
+- using **offline cached map tiles**, with no internet, CDN or cloud at runtime.
+
+The layout is generated from the fleet YAML, so it shows **N** drone cards and **N** video tiles
+(8 in the 5+3 preset, 5 in the 3+2 preset).
 
 ```mermaid
 flowchart TB
   subgraph TOP["Top bar"]
     direction LR
     T1["Mission clock<br/>T+ / 15:00 bonus"]
-    T2["Progress<br/>search % · tagged · delivered"]
-    T3["Telemetry + video<br/>link health"]
+    T2["Phase + progress<br/>search % · tagged · delivered"]
+    T3["Link health<br/>telemetry · video · processes"]
     T4["LOAD · START<br/>RECALL · ABORT"]
   end
   subgraph MID["Main area"]
     direction LR
-    MAP["Mission map<br/>boundary · fence · 5 sectors<br/>staging · tracks · survivor pins"]
-    VID["Video wall 8 feeds<br/>Walksnail via capture cards<br/>detection boxes overlaid"]
+    MAP["Mission map, offline tiles<br/>boundary · fence · sectors<br/>staging · tracks · survivor pins"]
+    VID["Video wall: one tile per drone<br/>5 Walksnail + 3 analog<br/>detection boxes overlaid"]
   end
   subgraph BOT["Bottom panels"]
     direction LR
-    CARDS["Drone cards ×8<br/>role · mode · battery · link · task · kits"]
+    CARDS["Drone cards × N<br/>role · mode · battery · link · task · kits"]
     SURV["Survivor table<br/>id · lat/lon · σ · status · drone"]
-    LOG["Event log<br/>+ mission report export"]
+    LOG["Event log (Smriti)<br/>+ mission report export"]
   end
   TOP --> MID --> BOT
 ```
 
-| Rule 8.14 item | Where it is shown |
+| Rule 8.14 item | Where Sanjaya shows it |
 |---|---|
-| Mission status | Top bar state (SETUP / READY / RUNNING / RECALL / DONE) |
-| Live camera feed from each drone | Video wall with 8 tiles: fed by the 8 Walksnail VRX → USB capture chains; scouts with detection boxes, deliverers with the alignment overlay |
+| Mission status | Top bar phase from Brahma (SETUP / READY / SEARCH / DELIVER / RECALL / DONE) |
+| Live camera feed from each drone | Video wall, one tile per drone. Walksnail tiles come through VRX → HDMI capture, analog tiles through RX → analog capture. Search tiles show Garuda boxes; drop tiles show the re-tag crosshair. A `none` drone shows a red "no video, Rule 8.14" tile. |
 | Position of each drone | Map icons and tracks, drone cards |
-| Assigned search area or task | Map sectors in scout colours, staging point for deliverers, task on each card |
+| Assigned search area or task | Map sectors in each drone's colour, staging point, current Dhanvantari task on each card |
 | Detected and geotagged survivors | Map pins + survivor table (candidate grey, confirmed red, delivered green) |
-| Survival-kit delivery status | Survivor table status + kits left on each card (scouts 1, deliverers 2 / 1 / 2) |
-| Communication and system health | Top bar telemetry / video health, per-card telemetry RSSI, video fps and latency, GNSS fix, battery |
-| Consolidated progress and reporting | Progress bar, event log, end-of-mission report (CSV + KML) |
+| Survival-kit delivery status | Survivor table status + kits left on each card (from the YAML `kits`, decremented on the bay sensor) |
+| Communication and system health | Per-card telemetry RSSI, video fps and latency, Kala delay and sync source (calibrated / OSD), GNSS fix, battery; Vishnu process status |
+| Consolidated progress and reporting | Progress bar, event log, end-of-mission report (CSV + KML, saved locally) |
 
-- **Intervention-proof:** after START, every control except RECALL and ABORT is locked (no
-  waypoint, mode or payload buttons), so a slip cannot cost −50.
-- **Grouped by role:** the scouts' cards and tiles sit on the left and the deliverers' on the
-  right, so the operator can read search progress and delivery progress at a glance.
-- **Built on** `swarm_lab/dashboard.py` (Leaflet map, drone cards, alerts, tlogs), served locally
-  with offline map tiles; one laptop, one screen.
+- **Intervention-proof:** after START, every control except RECALL and ABORT is locked: no
+  waypoint, mode, payload or restart buttons. A slip cannot cost −50, and Vishnu handles process
+  restarts on its own.
+- **Grouped by role:** searching drones' cards and tiles sit on the left and deliverers' on the right.
+  The operator reads search progress and delivery progress at a glance.
+- **Built on** `swarm_lab/dashboard.py` (Leaflet map, drone cards, alerts). Leaflet, the JS assets
+  and the map tiles are all bundled on the laptop and served on `127.0.0.1`. The page makes no
+  external requests.
 
 Rendered: [SVG](svg/12-gcs-ui.svg) · [PNG](png/12-gcs-ui.png)

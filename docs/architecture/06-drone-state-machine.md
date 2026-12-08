@@ -2,7 +2,7 @@
 
 **Design-review row 7:** Autonomous Mission Execution (30) · **Flight:** zero manual intervention (avoids −50 per input)
 
-These states live in the GCS Mission Manager, one instance per drone. Each state maps to an
+These states live in **Brahma** (SANJEEVANI's state store), one instance per drone declared in the fleet YAML. Searching drones are scouts (5+3) or hunter-droppers (3+2). Each state maps to an
 ArduCopter mode the GCS sets over MAVLink (shown in brackets). Every transition is automatic.
 The only operator inputs are START and RECALL / ABORT, handled by the failsafe machine (diagram 11).
 
@@ -28,11 +28,11 @@ stateDiagram-v2
 ```
 
 - **Preflight** (automatic, during setup): GNSS fix, battery, telemetry, video feed live on its
-  capture card, bay latch-closed sensors, fence and mission read back.
-- **Scout:** flies its sector as an uploaded AUTO mission. On its first confirmed survivor the GCS
+  capture card (or a Rule 8.14 warning for `video.type: none`), Kala delay calibrated, bay latch-closed sensors, fence, mission and failsafe params (`FS_OPTIONS`, RC failsafe) read back.
+- **Scout:** flies its sector as an uploaded AUTO mission. On its first confirmed survivor Dhanvantari
   switches it to GUIDED, runs the drop (diagram 10) and then resumes AUTO at the same waypoint
   (`MISSION_SET_CURRENT`). Further finds are reported only.
-- **Deliverer:** loiters at the staging point (field centre, its own altitude layer). When the GCS
+- **Deliverer:** loiters at the staging point (field centre, its own altitude layer). When Dhanvantari's Hungarian solve
   assigns a task it flies the GUIDED leg, drops, then returns to Standby while it still has kits.
 - **Assist:** a scout that finishes early gets a new AUTO mission covering part of a lost or slow
   scout's sector. A scout that never found anyone still has its kit and can take a drop.
