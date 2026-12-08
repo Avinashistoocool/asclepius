@@ -315,7 +315,7 @@ The test suite [`swarm_lab/test_medial.py`](../swarm_lab/test_medial.py) also ch
 4. **Minimise the worst altitude directly.** The harmonic map minimises an *average*. To minimise the *longest* drone line instead, minimise $\int|\nabla T|^p$ with increasing $p$ (§4.2) [Aronsson 1967; Chambers & Letscher 2009].
 5. **Balance the harmonic plan's workload** by solving $\nabla\cdot(a(x)\nabla T)=0$ with a weight $a(x)$ chosen to even out the line's speed. This sits between the harmonic and geodesic planners.
 6. **Find the exact minimum altitude.** Since higher altitude never reduces coverage (§5.3), the lowest uniform altitude scale that achieves full coverage can be found by bisection.
-7. **Real flight.** Add turning and climb-rate limits, follow the terrain from an elevation model, and convert to GPS coordinates for the autopilot.
+7. **Real flight.** Add turning and climb-rate limits, and follow the terrain from an elevation model. Conversion to GPS coordinates and ArduPilot missions is already done by `ardupilot_export.py`.
 
 ---
 
