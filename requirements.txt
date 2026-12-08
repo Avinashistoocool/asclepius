@@ -1,0 +1,13 @@
+# SANJEEVANI GCS runtime (fully offline: install from the local wheelhouse, see scripts/build_wheelhouse.py)
+#   pip install --no-index --find-links wheelhouse -r requirements.txt
+pyzmq>=26
+msgpack>=1.0
+pydantic>=2.7
+PyYAML>=6.0
+numpy>=1.26
+scipy>=1.11
+shapely>=2.0
+opencv-python>=4.9
+pymavlink>=2.4.40
+matplotlib>=3.8
+pytest>=8

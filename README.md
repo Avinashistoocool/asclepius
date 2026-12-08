@@ -68,7 +68,7 @@ Each drone sets its `sysid`, `role`, `kits`, `bays` and its video source: `walks
 
 | Front end | Where | Notes |
 |---|---|---|
-| **Web UI** | `sanjeevani/sanjaya/web/` (in progress) | stdlib `http.server` on `127.0.0.1`. Any browser on the laptop can open it. All drone video feeds show at once in a grid: 5 tiles for 3+2, 8 for 5+3, no paging. |
+| **Web UI** | `sanjeevani/sanjaya/web/` | stdlib `http.server` on `127.0.0.1`. Any browser on the laptop can open it. All drone video feeds show at once in a grid: 5 tiles for 3+2, 8 for 5+3, no paging. |
 | **Native desktop** | `sanjeevani/sanjaya/desktop/` on branch `avinashistoocool-sanjaya-desktop-app` | PySide6. Reads frames directly from Garuda's shared-memory ring. |
 
 To run the desktop app with fake data (on its branch):
@@ -91,7 +91,7 @@ asclepius/
 │   └── sanjaya/         operator UI (web/; desktop/ on its own branch)
 ├── config/presets/      fleet YAML presets (5p3.yaml, 3p2.yaml)
 ├── weights/             model weights (Git LFS)
-├── scripts/             rulecheck.py, install_hooks.py
+├── scripts/             rulecheck.py, install_hooks.py, build_wheelhouse.py
 ├── tests/               pytest suite
 ├── docs/
 │   ├── architecture/    system architecture v0.4 (Markdown + SVG/PNG)
@@ -104,22 +104,23 @@ asclepius/
 
 ## Quickstart
 
-Requires Windows, Python 3.12+ and Git LFS (for `weights/`).
+Requires Windows, Python 3.12+ and Git LFS (for `weights/`). Everything runs offline once installed.
 
 ```powershell
 git lfs pull
-python -m pip install pyzmq msgpack pydantic pymavlink PyYAML numpy scipy pytest
-python -m pytest -q tests
-```
-
-Planned, and not built yet (see Status):
-
-```powershell
-python scripts/build_wheelhouse.py      # with internet, ahead of time: download wheels into wheelhouse/
+python scripts/build_wheelhouse.py      # with internet, ahead of time: wheels -> wheelhouse/ (--ml adds ultralytics)
 python -m pip install --no-index --find-links wheelhouse -r requirements.txt   # offline install on the GCS
-python -m sanjeevani --fleet config/presets/3p2.yaml --sim   # launch the whole stack on simulated drones
-# then open the web UI at 127.0.0.1:8080 with fake data
+python -m pytest -q tests
+
+# the whole stack on simulated drones (Vishnu starts and supervises every module, Sanjaya last)
+python -m sanjeevani --fleet config/presets/3p2.yaml --sim
+# open the web UI at 127.0.0.1:8080, press LOAD, click the area boundary on the map, LOAD again, then START
 ```
+
+Options: `--web-port` (default 8080), `--tiles` (offline XYZ folder or `.mbtiles`, default `data/tiles`;
+without tiles the map shows a grid), `--run-dir` (SQLite DB and logs, default `data/run`). With real drones
+drop `--sim`; Narada then opens the radios from the fleet YAML. The web UI also runs on its own:
+`python -m sanjeevani.sanjaya --fleet config/presets/3p2.yaml`.
 
 The coverage planner works today:
 
@@ -159,8 +160,8 @@ The project site with the interactive planner is <https://avinashistoocool.githu
 | Bus contract (`sanjeevani/common/`) | **Implemented and tested**: topics, schemas, command API, bus helpers, fleet loader, shm frame ring, network guard |
 | Rule gate | **Implemented**, with its own tests |
 | Sanjaya native desktop (PySide6) | **Implemented** on branch `avinashistoocool-sanjaya-desktop-app`, runs with `--fake` data; not merged here yet |
-| Brahma, Narada, Vishnu, Smriti DAO, Garuda/Kala/Dhanvantari/Vishwakarma workers | **Not built yet** (in progress) |
-| Sanjaya web UI, the `python -m sanjeevani` launcher, wheelhouse script | **Not built yet** (in progress) |
+| Brahma, Narada, Vishnu, Smriti DAO, Garuda/Kala/Dhanvantari/Vishwakarma workers | **Implemented** and run end to end in --sim (3+2: 6/6 simulated survivors delivered, 0 restarts); unit tests for the pure parts |
+| Sanjaya web UI, the `python -m sanjeevani` launcher, wheelhouse script | **Implemented**: web UI with the all-feeds video wall, offline tiles; network-guard tests. Real YOLO on capture cards and real radios are untested |
 | Coverage planner (`swarm_lab/`) and ArduPilot mission export | **Working**, with unit tests; tested against fake MAVLink vehicles |
 | Legacy scripts (`dhanvantari/fleet_manager.py`, `garuda/nidar_yolo.py`) | Moved into the package, not yet integrated |
 | Bench tests: radios, capture cards, frame-to-pose delay calibration, YOLO on real feeds, servo drop | **Pending**: none done on hardware yet |
