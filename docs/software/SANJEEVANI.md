@@ -45,9 +45,9 @@ Each module is a single-purpose OS process. This gives the modular-nodes propert
 
 | Module | Reuses |
 |---|---|
-| Vishwakarma | `swarm_lab/boundary.py`, `sweep.py`, `exact.py`, `medial_axis.py`, `ardupilot_export.py`; lane logic in `Fleet_manager.py` (`FleetManager`, `Lane`, `CameraParams`) |
-| Dhanvantari | `Fleet_manager.py` `TargetManager`, `DeliveryDrone`, `DispatchPolicy` (greedy dispatch replaced by Hungarian) |
-| Garuda | `NIDAR_YOLO.py`, `swarm_lab/nadir.py` (ground projection) |
+| Vishwakarma | `swarm_lab/boundary.py`, `sweep.py`, `exact.py`, `medial_axis.py`, `ardupilot_export.py`; lane logic in `sanjeevani/dhanvantari/fleet_manager.py` (`FleetManager`, `Lane`, `CameraParams`) |
+| Dhanvantari | `sanjeevani/dhanvantari/fleet_manager.py` `TargetManager`, `DeliveryDrone`, `DispatchPolicy` (greedy dispatch replaced by Hungarian) |
+| Garuda | `sanjeevani/garuda/nidar_yolo.py`, `swarm_lab/nadir.py` (ground projection) |
 | Narada, Sanjaya, Smriti | `swarm_lab/dashboard.py` / `server.py` (MAVLink reader, web UI, tlog writer) |
 
 ## 3. IPC
@@ -71,7 +71,7 @@ pub/sub decoupling with one `pip` dependency. If a ZMQ↔ROS 2 bridge is ever wa
 
 ## 4. Fleet configuration (adjustable, not hard-coded)
 
-All fleet facts come from one YAML file, selected with `python -m sanjeevani --fleet presets/5p3.yaml`.
+All fleet facts come from one YAML file, selected with `python -m sanjeevani --fleet config/presets/5p3.yaml`.
 No module assumes a drone count, role mix or kit count: N, the roles and the cameras are all data.
 
 ### Schema
@@ -190,7 +190,7 @@ velocity alignment, video loss → RTL, and 20–50 Hz telemetry. The architectu
 ## 6. Startup sequence
 
 ```
- 0  python -m sanjeevani --fleet presets/5p3.yaml        (before the 5-min setup window)
+ 0  python -m sanjeevani --fleet config/presets/5p3.yaml        (before the 5-min setup window)
  1  Vishnu (root): load + validate fleet YAML → start ZMQ proxy
  2  Vishnu (root): spawn Smriti (logging first), then Brahma (restores journal if present)
  3  Vishnu (root): spawn Narada → open radios → wait for HEARTBEAT from every SYSID (10 s each, else red in Sanjaya)
@@ -244,19 +244,20 @@ asclepius/
 │   ├── brahma/                 # state store, phase machine, journal, preflight
 │   ├── narada/                 # MAVLink link layer, stream rates, cmd/ACK
 │   ├── vishwakarma/            # wrapper over swarm_lab planner + exporter
-│   ├── garuda/                 # capture workers, detector, geotag (wraps NIDAR_YOLO)
+│   ├── garuda/                 # capture workers, detector, geotag (wraps nidar_yolo.py, moved here)
 │   ├── kala/                   # delay calibration, pose buffer, drift check, OSD OCR
-│   ├── dhanvantari/             # Hungarian allocator, drop controller (from Fleet_manager.TargetManager)
+│   ├── dhanvantari/             # Hungarian allocator, drop controller (from fleet_manager.TargetManager, moved here)
 │   ├── vishnu/                 # root launcher/watchdog/ZMQ proxy + safety supervisor, RTL stagger, landing
 │   ├── smriti/                  # logging, replay
 │   ├── sanjaya/                # web UI (from swarm_lab dashboard/server)
-│   ├── common/                 # models.py (Drone, Survivor, Task, Detection), bus.py, config.py
-│   └── presets/                # 5p3.yaml, 3p2.yaml
+│   └── common/                 # models.py (Drone, Survivor, Task, Detection), bus.py, config.py
+├── config/presets/             # 5p3.yaml, 3p2.yaml
+├── weights/                    # yolov8s-worldv2.pt (Git LFS)
 ├── swarm_lab/                  # existing planner/export/dashboard (kept; imported)
-├── Fleet_manager.py            # existing; logic migrates into Dhanvantari / vishwakarma
-├── NIDAR_YOLO.py               # existing; wrapped by garuda
 └── tests/                      # replay + SITL tests
 ```
+
+The mission database design is in [04-db-schema.md](04-db-schema.md).
 
 Dependencies (9 pip packages): `pymavlink`, `pyzmq`, `msgpack`, `pydantic`, `pyyaml`, `numpy`, `scipy`, `opencv-python`,
 `ultralytics`. There is no ROS, no Docker and no network service.

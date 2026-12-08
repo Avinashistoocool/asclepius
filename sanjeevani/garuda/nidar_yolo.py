@@ -38,11 +38,16 @@
 
 # print("Check your Desktop for a folder named 'YOLO_Detections'!")
 
+from pathlib import Path
+
 import cv2
 from ultralytics import YOLO
 
+# Weights live in the repo-level weights/ folder (Git LFS), loaded locally.
+WEIGHTS = Path(__file__).resolve().parents[2] / "weights" / "yolov8s-worldv2.pt"
+
 # 1. Load the model
-model = YOLO("yolov8s-worldv2.pt")
+model = YOLO(str(WEIGHTS))
 
 # 2. Set the objects you want to search for in real-time
 model.set_classes(["person", "backpack", "cell phone"])

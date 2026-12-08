@@ -9,11 +9,26 @@ fleet management, and onboard person detection.
 | [`swarm_lab/MANUAL.md`](swarm_lab/MANUAL.md) | **Field-to-flight manual:** draw the KML, generate missions, set up and upload to each drone, fly, and RTL |
 | [`swarm_lab/ARDUPILOT.md`](swarm_lab/ARDUPILOT.md) | **Fly it:** KML/KMZ/.poly ? per-drone ArduCopter `.waypoints` (takeoff, synced speeds, camera trigger distance, RTL) + optional pymavlink upload with read-back |
 | [`swarm_lab/DASHBOARD.md`](swarm_lab/DASHBOARD.md) | **Watch it:** live multi-drone telemetry dashboard (map, per-drone cards, alerts, RTL/LOITER buttons, tlogs) |
-| `Fleet_manager.py` | Fleet/lane assignment, camera parameters, and delivery-drone dispatch |
+| [`sanjeevani/`](sanjeevani/) | SANJEEVANI GCS package, one subpackage per module (brahma, garuda, kala, dhanvantari, sanjaya, narada, vishnu, smriti, vishwakarma, common). **Placeholders:** implementation starts once the system architecture is final |
+| [`sanjeevani/dhanvantari/fleet_manager.py`](sanjeevani/dhanvantari/fleet_manager.py) | Legacy fleet/lane assignment, camera parameters, and delivery-drone dispatch (was `Fleet_manager.py`) |
+| [`config/presets/`](config/presets/) | Adjustable fleet YAML presets: `5p3.yaml` (5 scouts + 3 deliverers), `3p2.yaml` |
+| [`docs/software/04-db-schema.md`](docs/software/04-db-schema.md) | Mission database design (SQLite, ER diagram, [draft migration](docs/software/db/0001_init.sql)) |
+| `tests/` | Test suite for `sanjeevani/` (empty until implementation) |
 | `docs/` | GitHub Pages documentation home, guide, and interactive planner at `docs/planner/`. A pure JS port (`planner.js`, `medial.js`, `nadir.js`) checked against the Python planners by `node docs/verify.mjs` |
 | [`paper/`](paper/) | Coverage theory paper ([LaTeX](paper/coverage_theory.tex), [Markdown](paper/coverage_theory.md), [PDF](https://avinashistoocool.github.io/asclepius/papers/coverage_theory.pdf)): the mathematics, the solvers that failed and why, and the method in use. Includes equation checks (`verify_derivations.py`), figures (`figures.py`) and tables (`results.py`). Also the software [technical report](paper/Asclepius_Technical_Report.tex) ([PDF](https://avinashistoocool.github.io/asclepius/papers/Asclepius_Technical_Report.pdf)) |
-| `NIDAR_YOLO.py` | YOLO-World open-vocabulary detection (`person`, `tree`, ...) |
-| `weights/`, `yolov8s-worldv2.pt` | Model weights (Git LFS) |
+| [`sanjeevani/garuda/nidar_yolo.py`](sanjeevani/garuda/nidar_yolo.py) | Legacy YOLO-World open-vocabulary detection (`person`, `tree`, ...) (was `NIDAR_YOLO.py`) |
+| `weights/` | Model weights, e.g. `weights/yolov8s-worldv2.pt` (Git LFS) |
+
+```
+asclepius/
+├── sanjeevani/      GCS stack: brahma garuda kala dhanvantari sanjaya narada vishnu smriti vishwakarma common
+├── config/presets/  fleet YAML presets (5p3, 3p2)
+├── weights/         model weights (Git LFS)
+├── tests/           sanjeevani tests (placeholder)
+├── swarm_lab/       coverage planner, ArduPilot missions, dashboard
+├── docs/            GitHub Pages site, planner, architecture, software design
+└── paper/           coverage theory paper + technical report
+```
 
 **Live comparison page:** <https://avinashistoocool.github.io/asclepius/planner/>. It runs entirely
 in your browser.
@@ -285,6 +300,6 @@ and [`.zenodo.json`](.zenodo.json).
 
 The code in this repository is MIT licensed. See [`LICENSE`](LICENSE).
 
-The YOLO-World weights (`yolov8s-worldv2.pt`, `weights/`) are Ultralytics models distributed under
+The YOLO-World weights (`weights/yolov8s-worldv2.pt`) are Ultralytics models distributed under
 [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE). The MIT license does not cover them, and
 using them is subject to AGPL-3.0 (or an Ultralytics enterprise license).
