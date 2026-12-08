@@ -60,3 +60,10 @@ flowchart TB
 - **Offline everything:** model weights, map tiles and Python wheels live on the laptop.
 
 Rendered: [SVG](svg/04-software-stack.svg) · [PNG](png/04-software-stack.png)
+
+**Sanjaya front ends.** Sanjaya has two front ends on the same bus contract (`sanjeevani/common/`: topics, messages,
+and the LOAD / START / ABORT / RECALL command API):
+- **Web:** stdlib `http.server` on `127.0.0.1`, serving the HTML/JS UI with vendored Leaflet and offline tiles.
+- **Native desktop:** PySide6, in `sanjeevani/sanjaya/desktop/`. It reads video frames directly from Garuda's shared-memory ring.
+
+Both are fully offline and expose the same four commands only.

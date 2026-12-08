@@ -35,7 +35,9 @@ GCS_SYSID = 254          # not 255: the dashboard must not keep ArduPilot's GCS 
 GCS_COMPID = 191
 EARTH_RADIUS = 6378137.0
 SITL_PORTS = 5760
-COMMANDS = ("RTL", "LOITER", "BRAKE", "LAND")   # safe "stop the mission" actions only; never arm/takeoff/AUTO
+COMMANDS = ("RECALL", "ABORT")   # annex 1180: only RECALL (all RTL) and ABORT (all LAND) after START
+COMMAND_MODES = {"RECALL": "RTL", "ABORT": "LAND"}
+TILE_DIR = os.path.join(HERE, "tiles")   # offline XYZ cache: tiles/<z>/<x>/<y>.png
 LANDING_MODES = {"LAND", "RTL", "SMART_RTL", "AUTO_RTL"}
 CLEAR_DELAY = 3.
 HOLD_MODES = {"AUTO", "GUIDED", "LOITER", "ALT_HOLD", "POSHOLD", "BRAKE", "CIRCLE"}
@@ -272,20 +274,23 @@ class Hub:
             raise PermissionError("dashboard started with --read-only")
         if action not in COMMANDS:
             raise ValueError(f"unsupported action {action}; allowed: {', '.join(COMMANDS)}")
+        if target != "all":
+            raise ValueError("RECALL and ABORT apply to the whole fleet (target must be 'all')")
+        mode = COMMAND_MODES[action]
         with self.lock:
-            drones = list(self.drones.values()) if target == "all" else [self.drones[int(target)]]
+            drones = list(self.drones.values())
         sent = []
         for drone in drones:
             link = self.links[drone.link_index]
             mapping = mavutil.mode_mapping_byname(drone.s.get("mavType", mavutil.mavlink.MAV_TYPE_QUADROTOR))
-            if link is None or action not in mapping:
+            if link is None or mode not in mapping:
                 continue
             for _ in range(2):   # radios drop packets; a repeated mode change is harmless
                 link.mav.command_long_send(drone.sysid, mavutil.mavlink.MAV_COMP_ID_AUTOPILOT1,
                                            mavutil.mavlink.MAV_CMD_DO_SET_MODE, 0,
-                                           mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, mapping[action],
+                                           mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, mapping[mode],
                                            0, 0, 0, 0, 0)
-            self.log(drone.sysid, "warn", f"operator command: {action}")
+            self.log(drone.sysid, "warn", f"operator command: {action} ({mode})")
             sent.append(drone.sysid)
         return sent
 
@@ -462,6 +467,15 @@ def make_handler(hub, plan):
                         time.sleep(1 / hub.args.ui_rate)
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     return
+            if path.startswith("/tiles/"):
+                parts = path.split("/")[2:]
+                if len(parts) != 3 or not all(x.replace(".png", "").isdigit() for x in parts):
+                    return self._send(404, {"error": "not found"})
+                tile = os.path.join(TILE_DIR, *parts)
+                if not os.path.isfile(tile):
+                    return self._send(404, {"error": "tile not cached"})
+                with open(tile, "rb") as handle:
+                    return self._send(200, handle.read(), "image/png")
             name, kind = files.get(path, (path.lstrip("/"), None))
             full = os.path.normpath(os.path.join(STATIC, name))
             if not full.startswith(STATIC) or not os.path.isfile(full):
@@ -505,7 +519,7 @@ def parse(argv=None):
     p.add_argument("--field", help="KML/KMZ/.poly field outline (if not taken from --mission)")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to open the page from other laptops/phones")
     p.add_argument("--port", type=int, default=8090)
-    p.add_argument("--read-only", action="store_true", help="hide and refuse the RTL/LOITER/BRAKE/LAND buttons")
+    p.add_argument("--read-only", action="store_true", help="hide and refuse the RECALL/ABORT buttons")
     p.add_argument("--log-dir", default=os.path.join(HERE, "logs"), help="tlog + events.csv folder ('' = off)")
     p.add_argument("--rate", type=int, default=4, help="telemetry stream rate requested from each drone (Hz)")
     p.add_argument("--ui-rate", type=float, default=4, help="page refresh rate (Hz)")

@@ -53,4 +53,11 @@ flowchart TB
   and the map tiles are all bundled on the laptop and served on `127.0.0.1`. The page makes no
   external requests.
 
+**Two front ends, one contract.** Sanjaya has two front ends on the same bus contract
+(`sanjeevani/common/`: topics, messages and the LOAD / START / ABORT / RECALL command API):
+- **Web:** stdlib `http.server` on `127.0.0.1`; any browser on the GCS laptop opens it.
+- **Native desktop:** PySide6, in `sanjeevani/sanjaya/desktop/`; it reads video frames directly from Garuda's shared-memory ring.
+
+Both show the same layout, run fully offline and lock everything except RECALL and ABORT after START.
+
 Rendered: [SVG](svg/12-gcs-ui.svg) · [PNG](png/12-gcs-ui.png)

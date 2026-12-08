@@ -21,7 +21,7 @@ Every module has a Sanskrit / Hindu-mythology name chosen to match its job:
 | **Smriti** | "that which is remembered" | logger and replay |
 | **Vishwakarma** | the divine architect | planner (sectors, lanes, missions) |
 
-SANJEEVANI runs on **one GCS laptop**, as Rule 8.14 requires a single GCS. The drones run stock ArduCopter with no onboard
+SANJEEVANI runs on **one GCS laptop**, as Rule 8.13 requires a single GCS. The drones run stock ArduCopter with no onboard
 compute (see D2 and D12 in ARCHITECTURE.md), so all autonomy runs GCS-side over MAVLink.
 
 ## 2. Modules
@@ -170,7 +170,7 @@ weight budget in ARCHITECTURE.md.
 ## 5. Consensus fixes (red/blue review): what SANJEEVANI enforces
 
 These values **supersede** older numbers in the architecture docs: 8 m fence, 0.7 m aim tolerance, 4 m release,
-velocity alignment, video loss → RTL, and 20–50 Hz telemetry. The architecture docs will be aligned in a follow-up.
+velocity alignment, video loss → RTL, and 20–50 Hz telemetry.
 
 | # | Fix | Where | Value |
 |---|---|---|---|

@@ -1,7 +1,7 @@
 # Swarm telemetry dashboard
 
 `dashboard.py` is a browser dashboard for any number of ArduPilot drones. It shows a live map, one card per
-drone, alerts with sound, an event log, altitude and battery charts, and confirmed RTL / LOITER / BRAKE / LAND
+drone, alerts with sound, an event log, altitude and battery charts, and confirmed fleet-wide RECALL / ABORT
 buttons. It does not replace Mission Planner. Keep Mission Planner (MP) as the primary GCS, and use the
 dashboard as the "whole swarm at a glance" screen.
 
@@ -28,7 +28,6 @@ the red geofence and each planned path (dashed, in the drone's colour) are drawn
 | Several MP forwards / MAVProxy outputs | `udpin:0.0.0.0:14550 udpin:0.0.0.0:14551` |
 | One telemetry radio, MP **not** using the COM port | `COM5,57600` |
 | SITL, N drones | `sitl --drones N` (tcp 5760, 5770, ...) |
-| A drone with a companion computer / WiFi bridge | `tcp:192.168.4.1:5760` or `udpin:0.0.0.0:14555` |
 
 Several drones can share one link. Drones are told apart by **`SYSID_THISMAV`**, so every drone **must** have a
 unique value (1, 2, 3, ..., matching the exporter's `drone01`, `drone02`, ...). If two drones share an id,
@@ -96,13 +95,14 @@ GCS system id 254, so it does **not** keep a GCS failsafe from triggering when M
 
 ## 5. Buttons
 
-Each card has **RTL, LOITER, BRAKE, LAND**, and the header has **LOITER ALL / RTL ALL**. Every button asks for
-confirmation and sends `MAV_CMD_DO_SET_MODE` twice (radios drop packets). Arm, takeoff and AUTO are
+The header has **RECALL** (all drones RTL) and **ABORT** (all drones LAND), the only operator inputs the NIDAR
+annex allows after START. There are no per-drone buttons. Every button asks for confirmation and sends
+`MAV_CMD_DO_SET_MODE` twice (radios drop packets). Arm, takeoff and AUTO are
 deliberately not offered: start missions from Mission Planner. Use `--read-only` to hide the buttons. If
 MP's forwarding does not have write access, the commands silently go nowhere.
 
 The page binds to `127.0.0.1` by default. `--host 0.0.0.0` lets a teammate's laptop or phone on the same WiFi
-watch it, but it also lets them press RTL. Combine `--host 0.0.0.0` with `--read-only` unless you trust the network.
+watch it, but it also lets them press RECALL. Combine `--host 0.0.0.0` with `--read-only` unless you trust the network.
 
 ## 6. Logs
 
@@ -134,3 +134,9 @@ Real SITL works the same way: `sim_vehicle.py -v ArduCopter -I0 --sysid 1` and `
 This dashboard exists because these GCS tools focus on one vehicle at a time, have no swarm-wide alerts
 tailored to this mission (throttle saturation, sink in AUTO, separation), and do not overlay the exporter's
 per-drone plan.
+
+## Offline map tiles
+
+The map never fetches tiles from the internet. It loads `/tiles/{z}/{x}/{y}.png` from `swarm_lab/tiles/` (a pre-downloaded
+XYZ cache of the arena). Without a cache it shows a blank grid; the drones, tracks and plan still draw.
+

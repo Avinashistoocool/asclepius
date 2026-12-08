@@ -60,7 +60,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 430px;min-height:0}
   <div class="spacer"></div>
   <label class="pill"><input type="checkbox" id="sound" checked> sound</label>
   <label class="pill"><input type="checkbox" id="follow"> follow</label>
-  <span id="global"><button class="warnb" data-all="LOITER">LOITER ALL</button> <button class="rtl" data-all="RTL">RTL ALL</button></span>
+  <span id="global"><button class="rtl" data-all="RECALL">RECALL (all RTL)</button> <button class="warnb" data-all="ABORT">ABORT (all LAND)</button></span>
 </header>
 <div id="banner"></div>
 <main>
@@ -85,10 +85,13 @@ addEventListener("pointerdown", () => pressing = true); addEventListener("pointe
 let state = null, selected = null, readOnly = false, fitted = false, lastCrit = new Set();
 
 const map = L.map("map", {zoomControl: true, attributionControl: true}).setView([28.5466, 77.193], 17);
-const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 21, maxNativeZoom: 19, attribution: "OSM"});
-const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  {maxZoom: 21, maxNativeZoom: 19, attribution: "Esri"}).addTo(map);
-L.control.layers({"Satellite": sat, "Streets": osm, "None (offline)": L.layerGroup()}).addTo(map);
+// Offline only: tiles come from the local cache served by the dashboard (swarm_lab/tiles/<z>/<x>/<y>.png).
+const cached = L.tileLayer("/tiles/{z}/{x}/{y}.png", {maxZoom: 21, maxNativeZoom: 19, attribution: "local cache"}).addTo(map);
+const Grid = L.GridLayer.extend({createTile(c) { const t = document.createElement("canvas"); t.width = t.height = 256;
+  const g = t.getContext("2d"); g.fillStyle = "#111"; g.fillRect(0, 0, 256, 256); g.strokeStyle = "#333"; g.strokeRect(0, 0, 256, 256);
+  g.fillStyle = "#555"; g.font = "11px monospace"; g.fillText(`${c.z}/${c.x}/${c.y}`, 6, 14); return t; }});
+const grid = new Grid({maxZoom: 21});
+L.control.layers({"Cached tiles": cached, "Blank grid": grid}).addTo(map);
 L.control.scale({imperial: false}).addTo(map);
 const layers = {};   // sysid -> {marker, track, home, label}
 
@@ -148,7 +151,7 @@ function card(s) {
     ["roll/pitch", s.roll === null ? "--" : `${s.roll.toFixed(0)}/${s.pitch.toFixed(0)}`], ["heading", fmt(s.heading, 0, "\u00b0")], ["flight", t], ["link", stale ? "LOST " + fmt(s.heartbeatAge, 0, "s") : fmt(s.heartbeatAge, 1, "s")],
   ];
   const progress = s.wpSeq !== null && s.wpTotal ? Math.min(100, 100 * s.wpSeq / Math.max(1, s.wpTotal - 1)) : 0;
-  const acts = readOnly ? "" : `<div class="acts">${state.commands.map(c => `<button class="${c === "RTL" ? "rtl" : ""}" data-id="${s.sysid}" data-act="${c}">${c}</button>`).join("")}</div>`;
+  const acts = "";   // per-drone actions are not allowed (annex 1180); RECALL/ABORT are fleet-wide in the header
   return `<div class="card ${selected === s.sysid ? "sel" : ""} lvl-${worst(s)} ${stale ? "stale" : ""}" data-card="${s.sysid}">
     <div class="top"><span class="dot" style="background:${colorOf(s.sysid)}"></span><span class="name">Drone ${s.sysid}</span>
       <span class="mode">${s.mode}</span><span class="${s.armed ? "armed" : "disarmed"}">${s.armed ? "ARMED" : "SAFE"}</span>

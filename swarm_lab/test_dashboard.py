@@ -22,7 +22,7 @@ def free_port():
 
 
 class DashboardTests(unittest.TestCase):
-    """Two fake flying copters -> dashboard -> HTTP API, including an RTL command."""
+    """Two fake flying copters -> dashboard -> HTTP API, including a fleet RECALL."""
 
     @classmethod
     def setUpClass(cls):
@@ -108,17 +108,22 @@ class DashboardTests(unittest.TestCase):
         caught.exception.close()
 
     def test_commands_are_limited_and_reach_the_vehicle(self):
-        self.assertEqual(self.post({"target": "all", "action": "RTL"}, header=False)[0], 403)
-        self.assertEqual(self.post({"target": "1", "action": "ARM"})[0], 400)
-        code, body = self.post({"target": "2", "action": "RTL"})
-        self.assertEqual((code, body["sent"]), (200, [2]))
+        self.assertEqual(self.post({"target": "all", "action": "RECALL"}, header=False)[0], 403)
+        self.assertEqual(self.post({"target": "all", "action": "RTL"})[0], 400)    # annex 1180: RECALL/ABORT only
+        self.assertEqual(self.post({"target": "2", "action": "RECALL"})[0], 400)   # fleet-wide only
+        code, body = self.post({"target": "all", "action": "RECALL"})
+        self.assertEqual((code, sorted(body["sent"])), (200, [1, 2]))
         deadline = time.time() + 5
-        while time.time() < deadline and self.get("/api/state")["drones"][1]["mode"] != "RTL":
+        while time.time() < deadline and {d["mode"] for d in self.get("/api/state")["drones"]} != {"RTL"}:
             time.sleep(.3)
-        state = self.get("/api/state")
-        self.assertEqual(state["drones"][1]["mode"], "RTL")
-        self.assertEqual(state["drones"][0]["mode"], "AUTO")   # only the target drone
+        self.assertEqual({d["mode"] for d in self.get("/api/state")["drones"]}, {"RTL"})
 
+    def test_tiles_are_local_only(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.web}/tiles/../../dashboard.py", timeout=5)
+        caught.exception.close()
+        page = urllib.request.urlopen(f"http://127.0.0.1:{self.web}/", timeout=5).read().decode()
+        self.assertNotIn("https://", page)
 
 if __name__ == "__main__":
     unittest.main()

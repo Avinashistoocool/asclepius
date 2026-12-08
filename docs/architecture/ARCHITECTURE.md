@@ -165,7 +165,7 @@ full schema and both preset files are in [SANJEEVANI.md §4](../software/SANJEEV
 | **Cameras on the deliverers (5+3)** | (a) Walksnail on all 8 (3 more sets, and 8 links in a 104 MHz band) · (b) analog 5.8 GHz camera/VTX · (c) none (`video.type: none`) | **(b) analog.** It meets Rule 8.14's "live camera feed from each drone" and gives the nadir re-tag and alignment view (D8). It needs no further Walksnail sets and is not limited by the Walksnail band (§6.1). (c) puts the single-GCS 50 and the GCS row (20) at risk. | Before the deliverer CAD freeze |
 | **Telemetry topology** | (a) one point-to-point radio pair per drone · (b) one multipoint network (e.g. RFD868x multipoint) [+BOM if not already bought] | **(b)**: one ground radio, one USB port, one MAVLink stream with `SYSID` 1–8. (a) works (different `NETID` per pair) and is supported by the config (`gcs.radios[]`), but costs a USB port per drone on a laptop that already holds up to 8 capture cards. | Before ordering radios |
 | **RTK GNSS [+BOM]** | Radiolink GNSS (BOM) · F9P-class RTK + base | **Add RTK** if the budget allows: better geotags and safe slot landing. Not needed for Zone A drops (D8). | After the first geotag test |
-| **Second capture unit** | One laptop for everything · laptop + a headless capture/inference box | **Start with one laptop**; add the box only if the §6.2 bench test fails. See the single-GCS flag in §6.4. | After the all-feeds bench test |
+| **Second capture unit** | One laptop for everything · more capture hardware on the same laptop | **One GCS laptop only.** The capture cards are USB peripherals of that laptop; if the §6.2 bench test fails, lower the capture load or add powered hubs, never a second computer (§6.4). | After the all-feeds bench test |
 | **Detector model** | YOLOv8n/v11n fine-tuned on aerial people, 1280 px · 2×2 tiles of 640 px · YOLO-World (`sanjeevani/garuda/nidar_yolo.py`) | **Fine-tuned nano model at 1280 px** (tiles if the GPU allows full rate). YOLO-World only for offline labelling and zero-shot tests. | After the GPU throughput test |
 | **Battery** | 6S 5000 mAh (BOM) · 6000 mAh · 6S2P Li-ion | **5000 mAh** on both types; endurance margin is ≥ 35 % (§8). | After the thrust-stand test |
 | **Spare kit** | 10 kits exactly · 11th kit in D2's empty bay | **Keep 2 / 1 / 2**, but D2's second bay can take an 11th kit for misdrop margin; the weight margin allows it. | After the drop tests |
@@ -242,16 +242,12 @@ receiver → composite → USB capture. The team has **5 Walksnail Ascent VTX + 
 
 ### 6.4 Fallback if one laptop is not enough, and the single-GCS flag
 
-- **Fallback:** a second, headless **capture/inference box** (a mini-PC, or a second laptop with its
-  lid closed) takes some capture cards and runs a second Garuda. It sends detections to Brahma over a
-  wired Ethernet ZeroMQ link. It has no operator UI and sends no MAVLink commands.
-- **Single-GCS flag (Rule 8.13 and scoring row "Single GCS 50"):** the rule asks for "a single Ground
-  Control Station and a unified operator interface". A headless box feeding the one UI is **arguably
-  compliant** (one operator, one screen, one MAVLink master), but the rule text does not settle it.
-- **Recommendation:**
-  - Present it as one GCS rack (laptop + capture box in one case).
-  - Show every feed only on Sanjaya.
-  - **Confirm with the organisers in writing before relying on it.**
+- **Single GCS (Rule 8.13 and scoring row "Single GCS 50"):** the rule asks for "a single Ground
+  Control Station and a unified operator interface". The GCS is **one laptop**. Every capture card,
+  VRX and telemetry radio is a peripheral of that laptop, and every feed is shown only on Sanjaya.
+- **Fallback if one laptop is not enough:** lower the capture load on the same laptop (720p MJPEG,
+  640 px tiles, fewer detector frames per second, more powered hubs on separate root ports). No second
+  computer is added.
 
 ### 6.5 Risk register for the no-companion design
 
@@ -259,7 +255,7 @@ receiver → composite → USB capture. The team has **5 Walksnail Ascent VTX + 
 |---|---|
 | Ground-side detection latency | ≈ 115–175 ms. Tag with frame time, not processing time; require ≥ 3 frames; GPU laptop mandatory. |
 | Number of video links | 5 Walksnail at 10 MHz is unproven; bench-test first. Analog for the rest; licence check on the analog frequencies (§6.1). |
-| Up to 8 USB capture cards | 720p MJPEG, 2 powered hubs on separate root ports; capture box as fallback (§6.2, §6.4). |
+| Up to 8 USB capture cards | 720p MJPEG, 2 powered hubs on separate root ports, all peripherals of the one GCS laptop; lower capture load as fallback (§6.2, §6.4). |
 | Geotag accuracy without onboard sync | Kala: `GLOBAL_POSITION_INT` and `ATTITUDE` at 10 Hz, interpolated at frame time minus the per-chain delay (LED calibration at setup, drift check every 10 s). Backup: OSD OCR (D13). Expected ≈ 1.4 m per frame on BOM GNSS, ≈ 0.5 m with RTK [+BOM]. |
 | Walksnail VRX HDMI may not carry the OSD | Week-1 bench test. If absent, the backup path is dropped and the primary path plus the LED heartbeat stands alone. |
 | Drones without cameras | Allowed by config (`video.type: none`) but flagged as a Rule 8.14 risk; analog camera recommended (§4, §5). |
@@ -371,7 +367,7 @@ Mission (T0 = START):
 | Risk | Effect | Mitigation |
 |---|---|---|
 | Video link count (5 Walksnail at 10 MHz + 3 analog) | Lost feeds → missed detections, Rule 8.14 | §6.1 bench test; fall back to 5 MHz mode or more analog drones; analog licence check |
-| Up to 8 capture cards on one laptop | Feeds drop out | §6.2 hub plan; §6.4 capture box (confirm single-GCS) |
+| Up to 8 capture cards on one laptop | Feeds drop out | §6.2 hub plan; §6.4 lower capture load on the same laptop |
 | Non-RTK geotag error | Tags off by 1.5–2.5 m | ≥ 3 frames, slow confirm pass, nadir re-tag before drops, RTK [+BOM] |
 | Pad congestion with 8 drones, non-RTK | −10 per drone outside the pad, collision risk | Staggered `RTL_ALT`, one-at-a-time sequenced landing into marked slots; RTK [+BOM] |
 | No spare kit | A misdrop costs 20 pts | Nadir re-tag + position alignment; never drop on an unconfirmed candidate; optional 11th kit |
