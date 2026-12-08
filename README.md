@@ -29,6 +29,7 @@ is at `/planner/`; the PDFs remain at their existing `/papers/` URLs.
 | --- | --- | --- |
 | Planner site (interactive) | <https://avinashistoocool.github.io/asclepius/planner/> | [`docs/planner/`](docs/planner/) |
 | Coverage theory paper: *Chord-Bisecting Trajectories and Arrival-Time Sweeps for Nadir-Camera Drone Swarms* | [coverage_theory.pdf](https://avinashistoocool.github.io/asclepius/papers/coverage_theory.pdf) | [`paper/coverage_theory.tex`](paper/coverage_theory.tex) |
+| NIDAR RescueSwarm system architecture: 12 diagrams, key decisions, weight and time budgets | — | [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) |
 | Technical report: software architecture, fleet management, detection, flight interfaces and safety | [Asclepius_Technical_Report.pdf](https://avinashistoocool.github.io/asclepius/papers/Asclepius_Technical_Report.pdf) | [`paper/Asclepius_Technical_Report.tex`](paper/Asclepius_Technical_Report.tex) |
 
 Both PDFs are also attached to the [GitHub releases](https://github.com/Avinashistoocool/asclepius/releases).
