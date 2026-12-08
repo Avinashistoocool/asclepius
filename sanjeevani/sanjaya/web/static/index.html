@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sanjaya · SANJEEVANI GCS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/sanjaya.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">SANJAYA <span id="preset"></span></div>
+  <div class="blk"><div class="lbl">Mission clock</div><div id="clock" class="big">--:--</div></div>
+  <div class="blk"><div class="lbl">Phase</div><div id="phase" class="big">-</div></div>
+  <div class="blk grow">
+    <div class="lbl">Progress</div>
+    <div id="progress"></div>
+    <div class="bar"><div id="bar-del"></div></div>
+  </div>
+  <div class="blk"><div class="lbl">Health</div><div id="health"></div></div>
+  <div class="cmds">
+    <button id="b-load" data-cmd="LOAD">LOAD</button>
+    <button id="b-start" data-cmd="START">START</button>
+    <button id="b-recall" data-cmd="RECALL" class="warn">RECALL</button>
+    <button id="b-abort" data-cmd="ABORT" class="danger">ABORT</button>
+  </div>
+</header>
+<div id="warnings"></div>
+<main>
+  <section id="map-wrap">
+    <div id="map"></div>
+    <div id="load-hint" class="hidden">Click the map to add boundary points, then press LOAD again to send.
+      <button id="load-cancel" type="button">cancel</button>
+      <label class="file">import KML <input type="file" id="kml" accept=".kml"></label></div>
+  </section>
+  <section id="videos" aria-label="Video wall: every drone feed at once"></section>
+</main>
+<footer>
+  <section id="cards"></section>
+  <section class="panel"><h3>Survivors</h3><table id="surv"><thead><tr><th>#</th><th>lat</th><th>lon</th><th>&sigma; m</th><th>hits</th><th>status</th><th>found</th><th>kit</th></tr></thead><tbody></tbody></table></section>
+  <section class="panel"><h3>Events</h3><div id="log"></div></section>
+</footer>
+<div id="toast" class="hidden"></div>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/static/sanjaya.js"></script>
+</body>
+</html>
