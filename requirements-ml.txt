@@ -1,0 +1,4 @@
+# Garuda live YOLO inference (optional: --sim runs without it). Pulls torch; for CUDA builds
+# download the matching torch wheel into wheelhouse/ by hand before going offline.
+#   pip install --no-index --find-links wheelhouse -r requirements-ml.txt
+ultralytics>=8.3

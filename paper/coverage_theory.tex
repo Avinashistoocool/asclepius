@@ -533,7 +533,7 @@ The unit tests \texttt{swarm\_lab/test\_medial.py} also assert that the lanes pa
   \item \textbf{Minimise the worst altitude.} The objective $\max_t|\mathcal F_t|/N$ is a homotopy height \citep{chambers2009}. Approximate it by \eqref{eq:plaplace} with increasing $p$, solved by Newton iteration under continuation in $p$.
   \item \textbf{Balance harmonic workloads} by solving $\nabla\cdot(a(x)\nabla T)=0$ with $a$ chosen to equalise $|\nabla T|$. This interpolates between \eqref{eq:laplace} and \eqref{eq:eikonal}.
   \item \textbf{Minimal altitude.} Bisect on a uniform scale (Proposition~\ref{prop:monotone}), or solve an LP / set-cover relaxation over the footprint--cell incidence matrix.
-  \item \textbf{Real flight.} Add turn-rate and climb-rate limits, terrain following from a DEM, and georeferencing.
+  \item \textbf{Real flight.} Add turn-rate and climb-rate limits and terrain following from a DEM. Georeferencing and ArduPilot mission export are already done by \texttt{ardupilot\_export.py}.
 \end{enumerate}
 
 % =====================================================================

@@ -1,4 +1,4 @@
-% Asclepius - technical report: software architecture of the NIDAR RescueSwarm tooling
+% Asclepius - technical report: system and software architecture of the NIDAR RescueSwarm entry
 % Build (from paper/): pdflatex Asclepius_Technical_Report.tex   (run twice for the table of contents)
 \documentclass[11pt,a4paper]{article}
 
@@ -26,27 +26,30 @@
 \setlength{\emergencystretch}{3em}
 \sloppy
 
-\title{\textbf{Asclepius}\\[4pt]\large Software architecture of the NIDAR RescueSwarm tooling\\[2pt]
-\normalsize Fleet management, detection, coverage planning and flight interfaces}
+\title{\textbf{Asclepius}\\[4pt]\large System and software architecture of the NIDAR RescueSwarm entry\\[2pt]
+\normalsize Fleet, ground-side detection, the SANJEEVANI ground software, coverage planning and safety}
 \author{Avinash Chandra Gupta and Team Asclepius\\\small \url{https://github.com/Avinashistoocool/asclepius}}
-\date{Version 1.0.0 \quad October 2026}
+\date{Version 2.0.0 \quad December 2026}
 
 \hypersetup{pdfauthor={Avinash Chandra Gupta},pdfkeywords={Avinash Chandra Gupta, Avinash Gupta}}
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Asclepius is the software stack of Team Asclepius for the NIDAR \emph{RescueSwarm} search-and-rescue
-challenge. A swarm of search drones images a field with nadir cameras, an open-vocabulary detector looks
-for people, and delivery drones are dispatched to confirmed targets. This report describes the code as it
-exists in the repository: the system architecture, the Phase-1 fleet manager (lane generation, makespan
-balancing and delivery dispatch), the YOLO-World detection script and the projection model needed to turn
-a detection into a ground position, the four coverage planners and their browser port, the ArduPilot
-exporter and its MAVLink upload path, and the safety mechanisms around them. Every formula is taken from
-the source code, with the constants that the code uses. The mathematics of the coverage planners is only
-summarised here; it is developed in the companion paper \emph{Chord-Bisecting Trajectories and
-Arrival-Time Sweeps for Nadir-Camera Drone Swarms} \cite{coverage}. The report closes with the known
-limitations and the planned next steps.
+Asclepius is Team Asclepius's entry for the NIDAR 2026-27 \emph{RescueSwarm} search-and-rescue
+challenge (Track~1, PS1). Plain ArduCopter quadcopters with no onboard computer stream Walksnail digital
+video and MAVLink telemetry to a single ground-control laptop. Everything runs locally and offline on
+that laptop, with no cloud, internet or CDN and with offline map tiles. There, the ground software
+SANJEEVANI detects people with YOLO, geotags them, allocates aid kits and commands every drop. This
+report covers:
+the fleet and its video and telemetry links; the SANJEEVANI modules and the adjustable fleet
+configuration; ground-side detection, frame-to-pose synchronisation and geolocation; the delivery
+sequence; the four coverage planners and their browser port; the ArduPilot exporter and its MAVLink
+upload path; and the safety layers. Formulas for implemented code are taken from the source, with the
+constants that the code uses. Parts that are still design only are marked as such. The mathematics of
+the coverage planners is only summarised here. It is developed in the companion paper
+\emph{Chord-Bisecting Trajectories and Arrival-Time Sweeps for Nadir-Camera Drone Swarms}
+\cite{coverage}. The report closes with the known limitations and the planned next steps.
 \end{abstract}
 
 \tableofcontents
@@ -56,42 +59,118 @@ limitations and the planned next steps.
 \section{Introduction}
 %====================================================================
 
-The RescueSwarm problem has three parts. First, a team of search drones must image every point of an
+The RescueSwarm problem has three parts. First, the team's drones must image every point of an
 organiser-supplied field, which may have an awkward, non-convex shape. Second, the images must be searched
-for survivors. Third, delivery drones carrying aid kits must be sent to the people that were found, while
-the search is still going on.
+for survivors and each survivor geotagged. Third, aid kits must be dropped next to the people that were
+found, while the search is still going on. The rules require a single ground control station with one
+unified operator interface, a live camera feed from each drone, no internet, and no operator input after
+the start other than abort and recall.
 
-The repository addresses these parts with separate, loosely coupled components:
+Team Asclepius answers this with cheap, simple drones and a smart ground station:
 
 \begin{itemize}
-  \item \code{Fleet\_manager.py}: a Phase-1 simulation of lane generation for the search fleet and of
-        delivery-drone dispatch (\S\ref{sec:fleet}).
-  \item \code{NIDAR\_YOLO.py}: open-vocabulary person detection with YOLO-World (\S\ref{sec:yolo}).
-  \item \code{swarm\_lab/}: the coverage planner. It computes per-drone areas, flight paths, headings and
-        altitudes that guarantee full nadir coverage (\S\ref{sec:coverage}), and exports them as ArduCopter
-        missions with a MAVLink upload path and safety parameters (\S\ref{sec:flight}, \S\ref{sec:safety}).
-  \item \code{docs/}: a pure JavaScript port of the planner that runs in a Web Worker and is published as
-        the GitHub Pages site \url{https://avinashistoocool.github.io/asclepius/} (\S\ref{sec:browser}).
-  \item \code{paper/}: the coverage theory paper, its figure and table scripts, and this report.
+  \item \textbf{Fleet.} In-house Asclepius R02 quadcopters on stock ArduCopter, with \emph{no companion
+        computer}. Each carries a downward Walksnail Avatar Ascent camera/VTX, a MAVLink telemetry radio,
+        an RC receiver for the safety pilot, and servo-latched kit bays (\S\ref{sec:arch}).
+  \item \textbf{SANJEEVANI.} The ground software on the one GCS laptop. It plans, detects, geotags,
+        allocates, drops and supervises, entirely over MAVLink (\S\ref{sec:sanjeevani}).
+  \item \textbf{Ground-side detection.} YOLO runs on the laptop on every downlinked feed. Each frame
+        is matched to telemetry through a calibrated video delay (\S\ref{sec:yolo}).
+  \item \textbf{Coverage planning and export.} \code{swarm\_lab/} computes per-drone areas, paths,
+        headings and altitudes that guarantee full nadir coverage (\S\ref{sec:coverage}). It exports them
+        as ArduCopter missions with a MAVLink upload path and safety parameters (\S\ref{sec:flight},
+        \S\ref{sec:safety}). \code{docs/} hosts a JavaScript port of the planner at
+        \url{https://avinashistoocool.github.io/asclepius/} (\S\ref{sec:browser}).
 \end{itemize}
 
 The components are at different stages. The coverage planner and the ArduPilot exporter are complete and
-tested (23 Python unit tests and a JavaScript-versus-Python check pass at the time of writing). The fleet
-manager is a self-contained simulation, and the detector is a live webcam demonstration. The interfaces
-between them are not yet wired together; \S\ref{sec:limits} lists exactly what is missing.
+tested (23 Python unit tests and a JavaScript-versus-Python check pass at the time of writing). SANJEEVANI
+is a complete design (\code{docs/software/SANJEEVANI.md}) whose modules reuse existing code:
+\code{Fleet\_manager.py}, \code{NIDAR\_YOLO.py} and the \code{swarm\_lab} dashboard. The modules
+themselves are not yet implemented. The full system design, with its diagrams, is in
+\code{docs/architecture/ARCHITECTURE.md}. \S\ref{sec:limits} lists exactly what is still open.
 
 %====================================================================
 \section{System architecture}
 \label{sec:arch}
 %====================================================================
 
-Figure~\ref{fig:arch} shows the data flow. A field boundary drawn in Google Earth or Mission Planner enters
-the exporter as KML, KMZ or \code{.poly}. It is projected to a local metric frame, scaled into the
-planner's $600\times600$ canvas, and planned. The resulting paths are converted back to latitude and
-longitude, written as one \code{.waypoints} file per drone, and optionally uploaded over MAVLink together
-with an inclusion fence and failsafe parameters. On the vehicle side, the camera is triggered by distance,
-and the detector runs on the image stream. Detections feed the target manager, which dispatches delivery
-drones. The dashed arrows are the interfaces that are designed but not yet implemented in code.
+\subsection{Fleet}
+
+The baseline fleet is \textbf{5 scouts + 3 deliverers}, all on one airframe and avionics fit:
+\begin{itemize}
+  \item a 480\,mm team-made frame, 6S, 8\,in props;
+  \item a Cube/Pixhawk on ArduCopter, with a GNSS receiver;
+  \item an RC receiver for the safety pilot only;
+  \item a MAVLink telemetry radio in the licence-free \textbf{865--867\,MHz} band;
+  \item a downward camera;
+  \item one or two servo-latched payload bays.
+\end{itemize}
+
+\begin{itemize}
+  \item \textbf{Scouts} (1 bay, 1 kit). Each scout flies its own search sector as an AUTO mission and
+        drops its kit on its first confirmed find.
+  \item \textbf{Deliverers} (2 bays; 2, 1 and 2 kits, so 10 kits in total). They wait at a central
+        staging point and deliver to every other survivor.
+\end{itemize}
+
+The fleet is not hard-coded. One YAML file lists every drone, its role, kits, bays and video source
+(\S\ref{sec:fleetcfg}). A \textbf{3+2} preset uses three \emph{hunter-droppers} that search and deliver
+all their own kits, plus two deliverers. Fleet AUW for 5+3 is about 16.3\,kg against the 25\,kg limit.
+
+\subsection{Video chain}
+
+There is no onboard computer, so detection runs on the ground from the downlinked video. Each video
+drone's chain is
+\begin{center}
+Walksnail Ascent camera/VTX $\to$ \textbf{its own Walksnail VRX} $\to$ HDMI $\to$ USB capture card $\to$
+GCS laptop.
+\end{center}
+One VRX decodes exactly one VTX, so the ground side holds one VRX and one capture card per drone.
+
+\paragraph{Spectrum.} The Walksnail Ascent band is 5.725--5.829\,GHz (104\,MHz). It holds
+\textbf{at most 3 channels} at the nominal 20\,MHz bandwidth. The narrow 5 and 10\,MHz bandwidth modes may
+fit 5 links; whether they do is a \emph{pending bench test}. The test runs 5 VTXs at 2\,m spacing into 5
+VRXs and logs frame drops and latency for 5 minutes, then repeats at flight distance. If it fails, the
+fallback is 5\,MHz mode or moving drones to analog.
+
+\paragraph{Extra drones.} Any drone beyond the available Walksnail links gets a light \textbf{analog}
+5.8\,GHz camera/VTX on a frequency outside the Walksnail band. Analog degrades gracefully and still
+provides the live feed that Rule~8.14 requires. In the 5+3 preset the five Walksnail pairs go to the
+scouts, because detection depends on their image, and the three deliverers carry analog cameras. A
+camera-less drone is accepted by the software, but it raises a compliance warning (\S\ref{sec:fleetcfg}).
+
+\paragraph{Capture.} The capture cards are USB~2.0 UVC devices sending MJPEG. They are spread over
+separate root ports or powered hubs, with 3--4 cards per bus. Each feed is pinned to its physical USB
+path.
+
+\subsection{Telemetry and control}
+
+All drones share the MAVLink telemetry network on 865--867\,MHz, separated by \code{SYSID}. One multipoint
+ground radio is preferred, but point-to-point pairs also work. SANJEEVANI sets the stream rates
+explicitly:
+\begin{itemize}
+  \item \code{GLOBAL\_POSITION\_INT} and \code{ATTITUDE} at \textbf{10\,Hz};
+  \item \code{SYS\_STATUS}, \code{BATTERY\_STATUS}, \code{GPS\_RAW\_INT} and \code{MISSION\_CURRENT} at
+        2\,Hz.
+\end{itemize}
+
+Each task is sent as mission items or GUIDED commands. A task counts as accepted only when the flight
+controller acknowledges it. The kit is released by \code{MAV\_CMD\_DO\_SET\_SERVO}, sent by the mission
+logic and never by the operator. The safety pilot's RC link is never used unless safety requires it.
+
+\paragraph{Local and offline.} Everything runs locally on the one GCS laptop, which needs no internet
+connection. No cloud, cellular or CDN service is used at runtime:
+\begin{itemize}
+  \item the YOLO weights, Python wheels and UI assets (JavaScript, CSS and fonts) are installed or vendored
+        before the event;
+  \item Sanjaya serves the UI on \code{localhost} only;
+  \item the map uses offline tiles of the arena, pre-downloaded to the laptop and served from disk;
+  \item logs and replays are written to the local disk.
+\end{itemize}
+Preflight refuses START if a model file or tile set is missing.
+
+Figure~\ref{fig:arch} shows the data flow.
 
 \begin{figure}[ht]
 \centering
@@ -100,47 +179,38 @@ drones. The dashed arrows are the interfaces that are designed but not yet imple
   box/.style={draw, rounded corners=2pt, align=center, minimum height=10mm, text width=27mm, fill=white},
   io/.style={box, fill=accent!12},
   arr/.style={-{Stealth[length=2.2mm]}, thick},
-  plan/.style={-{Stealth[length=2.2mm]}, thick, dashed},
   node distance=6mm and 7mm]
-  % row 1: planning
-  \node[io]  (kml)  {Field boundary\\\scriptsize KML / KMZ / .poly};
-  \node[box, right=of kml] (proj) {Projection\\\scriptsize \code{LocalFrame}, \code{CanvasMap}};
-  \node[box, right=of proj] (plan) {Coverage planner\\\scriptsize \code{sweep.compare}};
-  \node[box, right=of plan] (nad) {Nadir plan\\\scriptsize \code{nadir.plan}};
-  % row 2: export
-  \node[box, below=of nad] (exp) {Mission builder\\\scriptsize \code{build\_mission}};
-  \node[box, left=of exp] (safe) {Safety\\\scriptsize fence, RTL, params};
-  \node[io, left=of safe] (files) {\code{.waypoints}, \code{.param},\\\scriptsize fence, KML, JSON};
-  \node[box, left=of files] (mav) {MAVLink upload\\\scriptsize pymavlink, read-back};
-  % row 3: vehicles and detection
-  \node[io, below=of mav] (veh) {Search drones\\\scriptsize ArduCopter AUTO};
-  \node[box, right=of veh] (cam) {Nadir camera\\\scriptsize distance trigger};
-  \node[box, right=of cam] (yolo) {YOLO-World\\\scriptsize \code{NIDAR\_YOLO.py}};
-  \node[box, right=of yolo] (geo) {Geolocation\\\scriptsize pixel $\to$ lat/lon};
-  % row 4: delivery
-  \node[box, below=of geo] (tm) {Target manager\\\scriptsize \code{Fleet\_manager.py}};
-  \node[io, left=of tm] (del) {Delivery drones};
-  \node[box, left=of del] (fm) {Lane planner\\\scriptsize \code{FleetManager}};
-  \node[box, left=of fm] (web) {Browser planner\\\scriptsize \code{docs/}, Web Worker};
+  % row 1: drone
+  \node[io]  (fc)  {ArduCopter FC\\\scriptsize AUTO / GUIDED, fence};
+  \node[box, right=of fc] (cam) {Walksnail Ascent\\\scriptsize or analog camera/VTX};
+  \node[box, right=of cam] (vrx) {VRX per drone\\\scriptsize HDMI $\to$ USB capture};
+  \node[box, right=of vrx] (gar) {Garuda\\\scriptsize YOLO 1280\,px / tiles};
+  % row 2: ground core
+  \node[box, below=of gar] (kala) {Kala\\\scriptsize LED delay, OSD OCR};
+  \node[box, left=of kala] (brahma) {Brahma\\\scriptsize state, phases, journal};
+  \node[box, left=of brahma] (dhan) {Dhanvantari\\\scriptsize Hungarian, drop};
+  \node[box, left=of dhan] (nar) {Narada\\\scriptsize MAVLink, 865--867\,MHz};
+  % row 3: support
+  \node[box, below=of nar] (vish) {Vishnu\\\scriptsize supervisor, safety};
+  \node[box, right=of vish] (plan) {Vishwakarma\\\scriptsize \code{swarm\_lab} planner};
+  \node[io, right=of plan] (ui) {Sanjaya\\\scriptsize operator UI};
+  \node[box, right=of ui] (smr) {Smriti\\\scriptsize logs, replay};
 
-  \draw[arr] (kml) -- (proj);
-  \draw[arr] (proj) -- (plan);
-  \draw[arr] (plan) -- (nad);
-  \draw[arr] (nad) -- (exp);
-  \draw[arr] (exp) -- (safe);
-  \draw[arr] (safe) -- (files);
-  \draw[arr] (files) -- (mav);
-  \draw[arr] (mav) -- (veh);
-  \draw[arr] (veh) -- (cam);
-  \draw[arr] (cam) -- (yolo);
-  \draw[plan] (yolo) -- (geo);
-  \draw[plan] (geo) -- (tm);
-  \draw[plan] (tm) -- (del);
-  \draw[plan] (fm) -- (del);
+  \draw[arr] (cam) -- node[above,font=\scriptsize]{5.8\,GHz} (vrx);
+  \draw[arr] (vrx) -- (gar);
+  \draw[arr] (gar) -- (kala);
+  \draw[arr] (kala) -- (brahma);
+  \draw[arr] (brahma) -- (dhan);
+  \draw[arr] (dhan) -- (nar);
+  \draw[arr, <->] (nar) -- node[left,font=\scriptsize]{telemetry} (fc);
+  \draw[arr] (nar) -- (vish);
+  \draw[arr] (plan) -- (brahma);
+  \draw[arr] (brahma) -- (ui);
+  \draw[arr] (brahma) -- (smr);
 \end{tikzpicture}
-\caption{Data flow through the Asclepius components. Solid arrows exist in code; dashed arrows are
-designed interfaces that are not yet implemented. The browser planner and the Phase-1 lane planner are
-alternative front ends for planning and experimentation.}
+\caption{Data flow of the Asclepius system. The drones carry only a flight controller, radios, a camera
+and the kit bays. Everything else runs in SANJEEVANI on the one GCS laptop. Vishnu has the highest
+command priority and can override any task.}
 \label{fig:arch}
 \end{figure}
 
@@ -151,17 +221,19 @@ alternative front ends for planning and experimentation.}
 \toprule
 Path & Role \\
 \midrule
-\code{Fleet\_manager.py} & Camera footprint model, lane generation and balancing, formation curves, delivery dispatch \\
-\code{NIDAR\_YOLO.py} & YOLO-World live detection (\code{yolov8s-worldv2.pt}) \\
+\code{docs/architecture/} & System architecture (\code{ARCHITECTURE.md}) and its diagrams \\
+\code{docs/software/} & SANJEEVANI design (\code{SANJEEVANI.md}): modules, IPC, fleet YAML, data model \\
+\code{Fleet\_manager.py} & Lane generation and balancing, Hungarian batch assignment (reused by Vishwakarma and Dhanvantari) \\
+\code{NIDAR\_YOLO.py} & YOLO detection script (wrapped by Garuda) \\
 \code{swarm\_lab/medial\_axis.py} & Voronoi medial axis, pruning, trunk, inscribed radii \\
 \code{swarm\_lab/sweep.py} & Arrival-time fields, fronts, lanes, paths and metrics \\
-\code{swarm\_lab/nadir.py} & Headings, altitudes, footprint stamping and coverage repair \\
+\code{swarm\_lab/nadir.py} & Headings, altitudes, footprint stamping and coverage repair; ground projection \\
 \code{swarm\_lab/complexity.py} & Shape complexity descriptors \\
 \code{swarm\_lab/boundary.py}, \code{exact.py} & Polygon validation and ray intersections; preset shapes \\
 \code{swarm\_lab/ardupilot\_export.py} & KML to ArduCopter missions, fence, parameters, MAVLink upload \\
-\code{swarm\_lab/server.py} & Local HTTP server streaming NDJSON progress \\
+\code{swarm\_lab/server.py}, \code{dashboard.py} & Local HTTP server and dashboard (base of Sanjaya, Narada, Smriti) \\
 \code{swarm\_lab/examples/} & Sample field and a fake MAVLink vehicle for upload tests \\
-\code{docs/} & GitHub Pages site: planner UI and JavaScript port \\
+\code{docs/} (site) & GitHub Pages site: planner UI and JavaScript port \\
 \code{paper/} & Coverage theory paper, derivation checks, figures, tables, this report \\
 \bottomrule
 \end{tabularx}
@@ -198,133 +270,205 @@ altitudes are in canvas units and are multiplied by $s$ on the way out. Before p
 simplified with Douglas--Peucker to at most 300 vertices (the validator accepts 3 to 384).
 
 %====================================================================
-\section{Fleet management and swarm coordination}
-\label{sec:fleet}
+\section{SANJEEVANI ground software}
+\label{sec:sanjeevani}
 %====================================================================
 
-\code{Fleet\_manager.py} is the Phase-1 simulation. It works in a planar metric frame using Shapely, and it
-is deliberately independent of the coverage planner in \code{swarm\_lab}. It contains two managers.
+SANJEEVANI, named after the life-restoring herb, runs on the one GCS laptop. The drones run stock
+ArduCopter, so all autonomy is ground-side Python talking MAVLink. Each module is a single-purpose OS
+process named after its role:
 
-\subsection{Camera footprint}
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\textbf{Brahma} & Core orchestrator and single state store: mission phase machine, drones, survivors and tasks. It journals every change and runs the preflight checks. \\
+\textbf{Garuda} & Video capture, YOLO detection and geotag ray-cast (\S\ref{sec:yolo}) \\
+\textbf{Kala} & Frame-to-pose time sync: LED-blink delay calibration, pose interpolation, drift check, OSD OCR backup (\S\ref{sec:kala}) \\
+\textbf{Dhanvantari} & Task allocation (Hungarian) and the delivery/drop controller (\S\ref{sec:delivery}) \\
+\textbf{Sanjaya} & Operator UI, served on localhost with vendored assets: map from offline tiles, drone cards, $N$ video tiles, survivor table, alerts. It exposes only LOAD, START, ABORT and RECALL. \\
+\textbf{Narada} & MAVLink link layer: one reader per radio, routing by \code{SYSID}, stream rates, command ACK and retry. It is the only module that touches serial. \\
+\textbf{Vishnu} & Supervisor. As root, it launches every worker and auto-restarts any that die. As safety supervisor, it handles fence, battery and link policy, staggered RTL, the landing sequencer, and abort/recall (\S\ref{sec:safety}). \\
+\textbf{Smriti} & Logger and replay: tlogs, event journal, detection crops, MP4 per camera \\
+\textbf{Vishwakarma} & Planner: boundary $\to$ sectors $\to$ lanes $\to$ ArduPilot missions, built on \code{swarm\_lab} (\S\ref{sec:coverage}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
-\code{CameraParams} defaults to the search-drone hardware assumptions: altitude $h=20$\,m, horizontal field
-of view $120^\circ$, 12\,MP, and a nadir toggle. With the nadir assumption the ground swath is
-\begin{equation}
-W = 2h\tan\frac{\theta}{2},
-\end{equation}
-which is $W = 2\cdot20\cdot\tan60^\circ = 69.28$\,m for the defaults. For a tilted mount the code applies a
-flat derate, $W\cos(\text{tilt})$, or $0.8\,W$ when no tilt is given. This is labelled in the code as a
-placeholder until a frustum-to-ground model exists. The lane spacing is the effective swath
-\begin{equation}
-W_{\text{eff}} = W\,(1-o),
-\end{equation}
-with overlap $o=0.2$ by default, giving $W_{\text{eff}} = 55.43$\,m.
+\paragraph{IPC.} Events and state travel over ZeroMQ PUB/SUB through a small proxy hosted by Vishnu, as
+msgpack dicts. Commands that need a reply use ROUTER/DEALER. Video frames are passed through a
+3-slot shared-memory ring per camera, so they are never copied through sockets. Two single-writer rules
+apply:
+\begin{itemize}
+  \item Only Brahma mutates mission state; other modules publish events.
+  \item Only Narada writes to radios.
+\end{itemize}
+Commands come from Vishnu (priority~0), Brahma's phase machine (1) or Dhanvantari (2), and Vishnu always
+wins. ROS is not used. There is no onboard computer to run it, and the telemetry link cannot carry DDS.
+ZeroMQ gives the same decoupling on one laptop with one \code{pip} dependency.
 
-\subsection{Parallel lanes and makespan balancing}
+\subsection{Adjustable fleet configuration}
+\label{sec:fleetcfg}
 
-\paragraph{Sweep direction.} The sweep angle is the direction of the longest edge of the polygon's minimum
-rotated bounding rectangle, reduced modulo $180^\circ$. Flying along the long side minimises the number of
-turns.
+No module assumes a drone count, role mix or kit count. Everything comes from one YAML file
+(\code{python -m sanjeevani --fleet presets/5p3.yaml}). Each \code{drones[]} entry gives:
+\begin{itemize}
+  \item \code{name} and \code{sysid};
+  \item \code{radio};
+  \item \code{role}: \code{scout}, \code{deliverer} or \code{hunter-dropper};
+  \item \code{kits} (0--2) and \code{bays} (servo channel and hold/release PWM);
+  \item \code{video.type}: \code{walksnail-hd}, \code{analog} or \code{none};
+  \item \code{video.channel} and \code{video.capture} (device path or a recorded file).
+\end{itemize}
+Mission keys set \code{max\_survivors}, \code{fence\_margin\_m} (3.5) and \code{keepout\_m} (8.0).
+\code{video.band\_mhz} selects the Walksnail bandwidth mode (5, 10 or 20\,MHz).
 
-\paragraph{Lanes.} The polygon is rotated by minus the sweep angle about its centroid. Horizontal scan lines
-are placed at $y_k = y_{\min} + W_{\text{eff}}/2 + k\,W_{\text{eff}}$ while $y_k\le y_{\max}$. Each scan line
-is clipped to the polygon; a concave polygon can give several segments per line, and each becomes a lane.
-Lanes are sorted by $(y, x_{\text{start}})$ and alternate direction (boustrophedon), then rotated back.
+Validation at load time checks that \code{SYSID}s and capture paths are unique and that at least one
+drone searches. Every Walksnail channel must be valid for the chosen bandwidth. Two conditions only
+warn: more Walksnail drones than links on hand, and fewer kits than survivors. \code{video.type: none}
+raises a Rule~8.14 compliance warning and a red badge in Sanjaya, and START then requires
+\code{--accept-no-video}.
 
-\paragraph{Balancing.} Lanes keep their boustrophedon order and are split into $k$ contiguous groups, one
-per search drone, so that the longest group (the makespan) is as short as possible. This is the classic
-linear partition problem, solved by bisection on the capacity $C\in[\max_i w_i,\ \sum_i w_i]$ with a greedy
-feasibility test: start a new group whenever adding the next lane would exceed $C$. If the greedy pass needs
-at most $k$ groups, $C$ is feasible and the upper bound moves down; otherwise the lower bound moves to
-$C+10^{-6}$. Transit between lanes is added afterwards as the straight-line distance between the end of one
-lane and the start of the next; it is reported but not optimised.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lXX@{}}
+\toprule
+Preset & Drones & Video \\
+\midrule
+5+3 & 5 scouts (1 kit) + 3 deliverers (2, 1, 2 kits) & 5 Walksnail on scouts, 3 analog on deliverers \\
+3+2 & 3 hunter-droppers (2 kits) + 2 deliverers (2 kits) & 5 Walksnail, no analog \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
-\subsection{Formation sweeps}
+\subsection{Startup and operator role}
 
-Two alternative models fly the drones as one line perpendicular to the direction of travel.
+Vishnu loads and validates the YAML, then starts the components in this order:
+\begin{enumerate}
+  \item the proxy;
+  \item Smriti, so logging starts first;
+  \item Brahma, which restores its journal if one exists;
+  \item Narada, which waits for a heartbeat from every \code{SYSID}, sets the stream rates and runs
+        \code{TIMESYNC};
+  \item the Garuda capture workers and detector, and Kala, which calibrates each video chain.
+\end{enumerate}
 
-\paragraph{Fixed-axis formation.} At 300 stations along the sweep axis the polygon's vertical cross-section
-$[y_{\text{lo}},y_{\text{hi}}]$ is measured, and drone $i$ of $n$ flies
-\begin{equation}
-y_i = y_{\text{lo}} + \frac{i+\tfrac12}{n}\,(y_{\text{hi}}-y_{\text{lo}}).
-\end{equation}
-If a slice crosses the polygon more than once, only the longest segment is used. Coverage requires the
-widest band $(y_{\text{hi}}-y_{\text{lo}})/n$ to be at most $W_{\text{eff}}$, and the code prints a warning
-if it is not.
+Brahma's preflight then checks:
+\begin{itemize}
+  \item the failsafe and fence parameters (\S\ref{sec:safety});
+  \item that each \code{SYSID} matches its drone;
+  \item GPS fix and battery;
+  \item that the bays are latched;
+  \item that every video feed is live.
+\end{itemize}
+Brahma refuses START if any check fails. The operator loads the boundary and Vishwakarma plans and
+uploads the missions, with read-back. After START, the operator has only ABORT and RECALL, so the UI
+cannot produce a penalised input. Automatic recall at T+14:00 protects the fast bonus.
 
-\paragraph{Medial formation.} For bending channels, the centreline is found by relaxation. The initial
-guess is 150 points on the segment between the two boundary vertices that are farthest apart (the
-diameter). Each point is replaced by the midpoint of the polygon chord perpendicular to the local tangent,
-estimated from its neighbours, for five passes. Drones are then placed at fraction $(i+\tfrac12)/n$ along
-each chord, as above. The first and last 8\% of samples (at least two) are dropped, because chords near a
-channel cap grab the cap edge and their widths jump erratically. The test block validates the method on a
-synthetic sine channel by measuring the middle drone's maximum deviation from the true centreline. The code
-states plainly that the method assumes a channel-like shape; the Voronoi medial axis in
-\code{swarm\_lab} (\S\ref{sec:coverage}) is the general replacement.
+\subsection{Planning and allocation code reused from \code{Fleet\_manager.py}}
 
-\subsection{Delivery dispatch}
+Vishwakarma's sector and lane logic comes from \code{Fleet\_manager.py} and \code{swarm\_lab}. Two
+pieces of maths carry over unchanged.
 
-\code{TargetManager} receives survivor detections as \code{Target(x, y, confidence)} and assigns them to
-delivery drones. Each \code{DeliveryDrone} has a kit count (the demonstration uses $3+3+4=10$ kits) and a
-status: idle at the ground station, en route, or holding.
+\paragraph{Lanes and makespan balancing.} The sweep angle is the direction of the longest edge of the
+polygon's minimum rotated bounding rectangle. Scan lines are placed at
+$y_k = y_{\min} + W_{\text{eff}}/2 + k\,W_{\text{eff}}$, with swath $W = 2h\tan(\theta/2)$ and effective
+swath $W_{\text{eff}} = W(1-o)$. Each scan line is clipped to the polygon and flown boustrophedon. The
+lanes are then split into $k$ contiguous groups so that the longest group (the makespan) is minimal. This
+is the linear partition problem, solved by bisection on the capacity $C\in[\max_i w_i,\ \sum_i w_i]$ with
+a greedy feasibility test.
 
-\paragraph{Continuous policy.} Each new target goes to the nearest available drone (idle and with kits
-left), measured by Euclidean distance. If no drone is available, the target is queued and the queue is
-drained whenever a delivery completes. An earlier version silently dropped such targets; the fix is noted in
-the code.
+\paragraph{Exact assignment.} Dhanvantari replaces the earlier greedy nearest-drone dispatch with the
+Hungarian algorithm \cite{kuhn1955} (\code{scipy.optimize.linear\_sum\_assignment}). Each free kit bay is
+one row and each open, confirmed survivor is one column, with cost
+$C_{ij} = \lVert p_{\text{bay }i} - t_j\rVert_2$. The assignment is re-solved on every new survivor, drop,
+drone loss or low-battery event. A scout's first find is a zero-transit \code{DROP\_OWN} task. Remaining
+survivors go mostly to the centrally staged deliverers, though an idle scout with a kit can take a nearby
+one.
 
-\paragraph{Two-wave policy.} The first \code{wave1\_limit} targets (default: one per delivery drone) are
-dispatched greedily as above. After that, new targets are held. When every search drone reports completion,
-the remaining targets are assigned in one batch. Each drone with $k$ kits contributes $k$ virtual slots, and
-the cost matrix $C_{ij} = \lVert p_{\text{slot }j} - t_i\rVert_2$ is solved exactly for minimum total
-distance with the Hungarian algorithm \cite{kuhn1955} (\code{scipy.optimize.linear\_sum\_assignment}).
-Greedy assignment is the right choice while targets arrive one at a time; the optimal batch assignment is
-the right choice once the whole problem is known. The visiting order of a multi-kit drone is a routing
-problem that Phase 1 does not solve.
+\subsection{Delivery sequence}
+\label{sec:delivery}
+
+For every drop task, Dhanvantari runs the following sequence:
+\begin{enumerate}
+  \item \textbf{Fly-to} the survivor's fused position in GUIDED mode, on a deliverer altitude layer above
+        the search altitude.
+  \item \textbf{Nadir re-tag.} During the drop hover, Garuda re-detects the survivor in the drone's own
+        nadir frame and updates the target. Drones without video skip this step and use the fused
+        position.
+  \item \textbf{Position-target alignment.} \code{SET\_POSITION\_TARGET\_GLOBAL\_INT} with a
+        position-only type mask is re-sent at 2\,Hz as the re-tag refines the target. Alignment uses
+        position targets rather than velocity commands, so the autopilot's position controller absorbs
+        the ground-side video latency.
+  \item \textbf{Release.} The aim point is offset \textbf{0.3\,m} from the person, beside them and never on
+        them. Release is at about 3\,m AGL with \code{DO\_SET\_SERVO}. If alignment has not converged
+        after 10\,s, the kit is released at the best position reached and the miss distance is logged.
+        If the servo command is not acknowledged after 3 retries, the task fails and the kit is
+        re-allocated.
+\end{enumerate}
+
+After its last kit, a drone returns and lands with \textbf{precision landing on an ArUco marker} in its
+slot on the 12\,ft$\times$12\,ft pad. The landings are sequenced one at a time, in battery order, so
+that 8 drones land inside the pad without RTK.
 
 %====================================================================
-\section{Person detection with YOLO-World}
+\section{Ground-side detection and geotagging}
 \label{sec:yolo}
 %====================================================================
 
-\subsection{Pipeline in code}
+\subsection{Garuda pipeline}
 
-\code{NIDAR\_YOLO.py} uses Ultralytics \cite{ultralytics} with the YOLO-World open-vocabulary detector
-\cite{yoloworld}, small variant \code{yolov8s-worldv2.pt} (about 26\,MB, tracked with Git LFS together with
-the CLIP ViT-B/32 text encoder under \code{weights/clip/}). Open vocabulary means that the classes are given
-as text at run time and encoded by CLIP, so no retraining is needed to change what is searched for. The
-active configuration is:
+Garuda runs one capture process per video feed and one shared GPU detector process.
+\begin{itemize}
+  \item \textbf{Latest-frame grab.} Each capture card's grab thread overwrites a single slot, so the
+        detector always gets the newest frame and never works through a backlog.
+  \item \textbf{Detector input.} The detector is a person-tuned YOLO (Ultralytics \cite{ultralytics};
+        \code{NIDAR\_YOLO.py}) run at \textbf{1280\,px}, or on 2$\times$2 tiles of 640\,px. At search
+        altitude a person spans only a few pixels at 640\,px, so the higher input resolution is needed for
+        recall. Without a GPU, Garuda falls back to the CPU with 640\,px tiles and warns.
+  \item \textbf{Fusion.} Detections merge into one survivor when they lie within 3\,m of each other and
+        either there are at least 2 hits or a single hit has confidence $\ge 0.8$. Only CONFIRMED survivors
+        are assigned.
+\end{itemize}
 
-\begin{center}
-\begin{tabular}{@{}ll@{}}
-\toprule
-Setting & Value \\
-\midrule
-Model & \code{yolov8s-worldv2.pt} \\
-Prompts (\code{set\_classes}) & \code{"person"}, \code{"backpack"}, \code{"cell phone"} \\
-Confidence threshold & \code{conf=0.15} \\
-Source & webcam \code{0}, \code{stream=True}, \code{show=True} \\
-\bottomrule
-\end{tabular}
-\end{center}
+Central detection gives one survivor list for the whole swarm, with no duplicates between drones. The
+open-vocabulary YOLO-World model \cite{yoloworld} is used only for offline labelling and zero-shot tests,
+not in flight.
 
-Two earlier configurations are kept as comments. The first used the prompts \code{"human"}, \code{"tree"},
-\code{"plant rows"} at the default threshold on a still image. The second switched to \code{"person"},
-\code{"tree"} plus an empty-string class, with \code{conf=0.1}. The comments call the empty string a
-``background fix'': an extra catch-all class gives the classifier somewhere to put regions that match
-none of the real prompts. The current configuration drops the scenery classes and searches for people and
-the objects they carry. The threshold of 0.15 is low on purpose. In search and
-rescue a missed person costs far more than a false alarm that an operator can reject, so the detector is
-tuned for recall. Accessory classes (backpack, phone) give extra evidence when a person is only partly
-visible from above.
+\paragraph{Latency.} The estimated stage latencies are:
+\begin{itemize}
+  \item Walksnail link: about 35\,ms;
+  \item VRX HDMI output: 10--20\,ms;
+  \item USB capture and MJPEG decode: 40--70\,ms;
+  \item batched detection: 15--30\,ms.
+\end{itemize}
+This gives about 100--160\,ms from glass to geotag. Latency does not move the tag, because the tag uses
+the frame's exposure time and not the processing time (\S\ref{sec:kala}). Only the jitter adds error.
+
+\subsection{Frame-to-pose synchronisation (Kala)}
+\label{sec:kala}
+
+With no onboard computer, a frame carries no pose. Kala recovers it as follows.
+
+\paragraph{Primary: calibrated delay.} Each chain (drone, VTX, VRX, capture card) has its own delay
+$\tau$. At setup, a small LED in the camera view is blinked over MAVLink, and $\tau$ is the time between
+the command and the first frame that shows the LED. The pose at exposure is interpolated from the 10\,Hz
+MAVLink ring buffer at $t_{\text{capture}} - \tau$. Every 10\,s in flight, Kala re-checks $\tau$ for drift.
+The residual timing error is about 25\,ms, which is about 0.18\,m at 7\,m/s.
+
+\paragraph{Backup: OSD OCR.} ArduPilot's MSP DisplayPort OSD writes latitude, longitude, altitude,
+heading, roll and pitch into one masked corner of the image. A template-matching OCR reads it in under
+1\,ms on the CPU. This path gives geotags (tagged \code{pose\_src=OSD}, $\sigma\approx2.5$--3.5\,m) when a
+telemetry gap falls at a detection. It also gives an independent online estimate of $\tau$: if drift
+exceeds 40\,ms, $\tau$ is re-estimated, and an alert is raised above 100\,ms. Whether the VRX's HDMI output
+carries the OSD is a bench test.
 
 \subsection{From a detection to a ground position}
 \label{sec:geoloc}
 
-The detector reports boxes in pixel coordinates. To dispatch a delivery drone, the box centre must become a
-latitude and longitude. This step is \emph{not yet implemented}; the model below is the one that follows
-from the camera model already used by the planner (\code{nadir.py}) and the projection already used by the
-exporter (\code{LocalFrame}), with the exporter's default camera constants.
+Garuda ray-casts each box centre to flat ground with the pose from Kala. The model follows from the camera
+model already used by the planner (\code{nadir.py}) and the projection already used by the exporter
+(\code{LocalFrame}).
 
 Let the image be $W_p\times H_p$ pixels, with the long side across track (\code{HFOV}) and the short side
 along track (\code{VFOV}). Normalised image coordinates of the box centre $(u,v)$ are
@@ -349,8 +493,8 @@ $(-d_N, d_E)$, so the target lies at
 \label{eq:geo}
 \end{equation}
 where $(E_d,N_d)$ is the drone position. Equation~\eqref{eq:enu} inverted then gives
-$(\lambda_t,\varphi_t)$, which is the input \code{Target} expects (in metres, \code{Fleet\_manager.py} can
-use $(E_t, N_t)$ directly).
+$(\lambda_t,\varphi_t)$, which Garuda publishes as a detection. Dhanvantari's allocation works directly in
+$(E_t, N_t)$.
 
 The exporter's default camera has $\HFOV = 147^\circ$ and $\VFOV = 62.22^\circ$, so
 $\tan(\HFOV/2) = 3.376$ and $\tan(\VFOV/2) = 0.6035$. The ground footprint is therefore
@@ -360,10 +504,12 @@ $\tan(\HFOV/2) = 3.376$ and $\tan(\VFOV/2) = 0.6035$. The ground footprint is th
 At $h = 30$\,m this is $202.6\times36.2$\,m. Because \eqref{eq:pix} is linear in $h$, a 1\,m error in height
 moves an edge-of-frame target by up to $3.4$\,m across track; the same holds for the attitude: a roll error
 $\delta$ moves the image centre by about $h\tan\delta$. A $147^\circ$ lens is far from a pinhole near the
-edges, so in practice $(\xi,\eta)$ must first be undistorted with the lens calibration, and the drone's
-attitude from the autopilot must be included if the gimbal is not stabilised. With 4000-pixel images at
-$h=30$\,m the mean ground sampling distance across track is about $202.6/4000 \approx 5$\,cm per pixel,
-which is adequate for a person seen from above but coarse at the edges where the lens compresses the image.
+edges. Garuda therefore first undistorts $(\xi,\eta)$ with the lens calibration of each camera. It then
+rotates the ray by the roll, pitch and yaw that Kala interpolates from the 10\,Hz \code{ATTITUDE} stream,
+because the cameras are hard-mounted and not gimballed. It intersects the ray with the ground at the
+relative altitude from \code{GLOBAL\_POSITION\_INT}. With 1080p video (1920\,px across) at $h=30$\,m, the
+mean ground sampling distance across track is about $202.6/1920\approx 11$\,cm per pixel, and it is coarser
+at the edges. This is why the detector runs at 1280\,px or on tiles rather than at 640\,px.
 
 %====================================================================
 \section{Coverage planning}
@@ -584,6 +730,13 @@ three attempts. \code{--connect sitl} expands to \code{tcp:127.0.0.1:5760}, \cod
 \code{examples/fake\_vehicle.py} implements the mission, fence and parameter protocols, so the whole upload
 path is tested without hardware.
 
+\paragraph{In SANJEEVANI.} Vishwakarma calls this exporter, and Narada carries the upload over the
+telemetry radios. The radios are SiK-class 865--867\,MHz units in the Indian licence-exempt band. Narada
+requests \code{GLOBAL\_POSITION\_INT} and \code{ATTITUDE} at 10\,Hz, because their pose feeds Kala's
+interpolation. It requests \code{SYS\_STATUS}, \code{BATTERY\_STATUS}, \code{GPS\_RAW\_INT} and
+\code{HEARTBEAT} at 2\,Hz. Every command, from mode changes to servo and position targets, is retried until
+acknowledged, and Brahma refuses START until every mission and parameter read-back matches.
+
 %====================================================================
 \section{Safety}
 \label{sec:safety}
@@ -614,12 +767,37 @@ ceiling is $M$ and the survey and RTL layers are squeezed underneath it, keeping
 plus 1\,m of clearance; the command line rejects values of $M$ that leave no room. A warning is printed if
 any ceiling exceeds 120\,m above ground.
 
-\paragraph{Boundary fence.} The inclusion polygon is the field grown by 5\,m (\code{--fence-buffer}),
-united with a disk around home and corridors along the legs from home to the first waypoint and from the
-last waypoint back home, so that take-off and RTL never breach it. It is grown by another 0.5\,m before
-simplification to at most 60 vertices, so simplification cannot move it inwards. Leaving it triggers RTL.
-The exporter reports the smallest clearance between the path and the fence, and warns if it is below the
-acceptance radius plus 3\,m.
+\paragraph{Boundary fence.} The inclusion polygon is the field grown by a buffer
+(\code{--fence-buffer}), united with a disk around home and corridors along the legs from home to the first
+waypoint and from the last waypoint back home, so that take-off and RTL never breach it. The exporter's
+standalone default buffer is 5\,m. For the competition, Vishwakarma sets it from the fleet YAML's
+\code{fence\_margin\_m}, so the autopilot fence sits \textbf{3--4\,m} outside the arena edge (3.5\,m by
+default). The planner also keeps paths \textbf{8\,m} inside the edge (\code{keepout\_m}), so normal flight
+never comes near the fence. The polygon is grown by another 0.5\,m before simplification to at most 60
+vertices, so simplification cannot move it inwards. Leaving it triggers RTL. The exporter reports the
+smallest clearance between the path and the fence, and warns if it is below the acceptance radius plus
+3\,m.
+
+\paragraph{Failsafes (checked at preflight).} Each autopilot has \code{FS\_GCS\_ENABLE} set, and
+\code{FS\_OPTIONS} set to continue the mission in AUTO when the GCS link drops. A search drone that loses
+telemetry therefore finishes its lanes and returns, instead of landing in the field. \code{FS\_THR\_ENABLE}
+gives an RC failsafe on every drone. Losing a drone's video does not trigger any failsafe: the drone
+continues in AUTO, and its lanes are queued for a re-sweep. Brahma reads these parameters back and refuses
+START if any of them is wrong.
+
+\paragraph{Software supervision.} Vishnu runs every worker as a child process and restarts any that dies
+in under 1\,s. A restarted Brahma replays its journal, so no survivor or task is lost, and a restarted
+worker rebuilds its state from Brahma's snapshot. The safety supervisor applies the following policies:
+\begin{itemize}
+  \item fence;
+  \item battery: reserve to home, then RTL;
+  \item link;
+  \item \textbf{staggered RTL} in 3\,m altitude steps;
+  \item a \textbf{landing sequencer}, which lands one drone at a time in battery order with ArUco
+        precision landing;
+  \item the T+14:00 auto-recall.
+\end{itemize}
+The operator can only ABORT (all drones hold, then return) or RECALL.
 
 \paragraph{Test mode and operator checks.} \code{--test} limits the mission to one or two drones, 30\,m,
 3\,m/s and 8\,m separation, prefixes all files with \code{TEST\_}, and asks for confirmation (props clear,
@@ -633,47 +811,51 @@ multi-drone plan and checks that this drone alone images its own area. The manua
 %====================================================================
 
 \begin{itemize}
-  \item \textbf{Integration.} The detector, the geolocation step and the target manager are not connected.
-        \code{NIDAR\_YOLO.py} reads a webcam and displays results; it does not read flight images, does not
-        log detections, and does not compute ground positions. \S\ref{sec:geoloc} is a model, not code.
-  \item \textbf{Two planners.} \code{Fleet\_manager.py} and \code{swarm\_lab} are independent planners with
-        different camera defaults ($120^\circ$ at 20\,m versus $147^\circ\times62.22^\circ$). The fleet manager's
-        tilted-camera derate is a placeholder.
+  \item \textbf{SANJEEVANI is a design.} The module boundaries, message topics and policies above are
+        specified in \code{docs/software/SANJEEVANI.md}, and code is being written. The parts that exist and
+        are tested today are:
+        \begin{itemize}
+          \item the planners and the exporter (\code{swarm\_lab}), which form Vishwakarma's core;
+          \item the MAVLink upload and read-back path;
+          \item \code{Fleet\_manager.py};
+          \item the webcam detector demo \code{NIDAR\_YOLO.py}.
+        \end{itemize}
+        Garuda, Kala, Dhanvantari, Narada, Vishnu, Sanjaya and Smriti are not implemented yet.
+  \item \textbf{Video links.} Walksnail allows at most 3 links at 20\,MHz in 5.725--5.829\,GHz. Five links at
+        5 or 10\,MHz depend on a bench test, and if they fail the 3+2 preset falls back to analog on two
+        drones. Whether the VRX's HDMI output carries the OSD, which the OCR backup needs, is also untested.
+        So is the number of USB capture cards one laptop can run at the same time; if it is too low, a
+        separate capture box would break the single-GCS rule and would need the organisers' approval.
+  \item \textbf{Positioning.} Plain GNSS (no RTK) limits geotag and drop accuracy to the GNSS error plus the
+        Kala timing residual. The nadir re-tag removes most of this for the drop itself. RTK is optional.
   \item \textbf{Environment.} The planner assumes flat ground and altitudes relative to home. It does not
-        model wind, GPS error, obstacles, terrain or airspace rules; terrain following must be enabled in
-        ArduPilot separately.
+        model wind, obstacles, terrain or airspace rules; terrain following must be enabled in ArduPilot
+        separately.
   \item \textbf{Camera model.} The footprint is an ideal pinhole rectangle. A $147^\circ$ lens has strong
         distortion, so the real footprint and the ground sampling distance at the edges differ from the
-        model, and image quality at the edges may not support detection.
+        model. Small people at the frame edges may not be detected even at 1280\,px.
   \item \textbf{Synchronisation.} Synchronised speeds assume all drones switch to AUTO together; there is no
-        closed-loop formation keeping or collision avoidance in flight.
-  \item \textbf{Holes and dynamics.} Field holes in KML are ignored, and the swarm cannot re-plan after a
-        drone is lost. Turn-rate limits are approximated by spline waypoints and the minimum spacing only.
-  \item \textbf{Delivery.} Dispatch uses straight-line distance, ignores battery and payload, and does not
-        order the visits of a multi-kit drone.
+        closed-loop formation keeping or in-flight collision avoidance beyond altitude layers.
+  \item \textbf{Holes and turn rates.} Field holes in KML are ignored, and turn-rate limits are approximated
+        only by spline waypoints and the minimum spacing.
 \end{itemize}
 
 %====================================================================
 \section{Outlook}
 %====================================================================
 
-The next steps follow directly from the limitations.
-
 \begin{enumerate}
-  \item \textbf{Close the detection loop.} Run the detector on triggered images (or the video stream) on the
-        companion computer, tag each frame with the autopilot's position, attitude and relative altitude
-        from MAVLink, undistort the box centre, apply \eqref{eq:geo}, and pass the result to
-        \code{TargetManager.register\_detection}. Cluster repeated detections of the same person across
-        overlapping frames before dispatch.
+  \item \textbf{Build SANJEEVANI} in the order in \code{docs/software/SANJEEVANI.md}. Start with Narada and
+        Brahma against SITL and \code{fake\_vehicle.py}, then add Garuda and Kala on recorded video, then
+        Dhanvantari, and test the whole system with Smriti replay.
+  \item \textbf{Bench tests:} 5 Walksnail links at narrow bandwidth, OSD over HDMI, the number of capture
+        cards per laptop, and the LED-blink calibration.
   \item \textbf{Calibrate the detector} on aerial nadir imagery at the planned altitudes, and choose the
-        confidence threshold from a measured recall/precision curve rather than a fixed value.
-  \item \textbf{Unify planning.} Retire the Phase-1 lane planner in favour of \code{swarm\_lab}, and use one
-        camera definition for planning, triggering and geolocation.
+        confidence and fusion thresholds from a measured recall/precision curve.
+  \item \textbf{One camera definition} for planning, triggering and geolocation, taken from the fleet YAML.
   \item \textbf{Planner research} (from \cite{coverage}): shooting for exact centre lines in near-convex
         fields, $p$-Laplacian sweeps that minimise the worst altitude, workload-balanced harmonic fields,
         and turn-rate, terrain and GPS constraints.
-  \item \textbf{Robust operations.} In-flight re-planning when a drone is lost, delivery routing with battery
-        limits, and live monitoring of all vehicles from one ground station.
 \end{enumerate}
 
 %====================================================================

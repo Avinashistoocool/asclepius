@@ -156,7 +156,7 @@ py ardupilot_export.py field.kml --drones 3 --connect COM5,57600 COM6,57600 COM7
 # SITL (each instance on its own TCP port; or just: --connect sitl)
 py ardupilot_export.py field.kml --drones 3 --connect tcp:127.0.0.1:5760 tcp:127.0.0.1:5770 tcp:127.0.0.1:5780
 
-# Mission Planner MAVLink forwarding / companion computers
+# Mission Planner MAVLink forwarding
 py ardupilot_export.py field.kml --drones 2 --connect udpin:0.0.0.0:14550 udpin:0.0.0.0:14551
 ```
 

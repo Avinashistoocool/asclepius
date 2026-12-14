@@ -12,3 +12,9 @@ swarm_lab/*.kmz
 swarm_lab/*.poly
 swarm_lab/*.zip
 swarm_lab/logs/
+
+# runtime output
+data/run/
+data/smoke*/
+wheelhouse/
+
