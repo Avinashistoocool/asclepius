@@ -1,0 +1,13 @@
+preset: "gazebo-2"
+mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
+gcs:
+  gpu: cpu
+  radios:
+    - {id: r1, port: "tcp:127.0.0.1:5762", baud: 57600}
+    - {id: r2, port: "tcp:127.0.0.1:5772", baud: 57600}
+video: {band_mhz: 10}
+bay1: &bay1 {servo: 9, pwm_hold: 1100, pwm_release: 1900}
+bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
+drones:
+  - {name: H1, sysid: 1, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 1, capture: "sim://h1"}}
+  - {name: H2, sysid: 2, radio: r2, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 2, capture: "sim://h2"}}
