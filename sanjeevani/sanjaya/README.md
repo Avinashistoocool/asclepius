@@ -26,8 +26,21 @@ or alone with `python -m sanjeevani.sanjaya --fleet config/presets/3p2.yaml`.
 
 ### Using the UI
 
-The map fills the screen. The phase banner, mission clock and progress sit in the top bar, and every drone has a
-card underneath the map (mode, armed, altitude, battery, link, kits). Steps for the operator:
+The map fills the screen, with dark glass panels floating over it:
+
+- **Top bar**: preset, phase pill, mission clock, fleet chips (drones with link, drones with a GPS position,
+  lowest battery, airborne) and survivor counters (found / expected, confirmed, served, kits).
+- **Left rail**: one card per drone, with its live camera thumbnail (every feed is visible at once), role,
+  status dot, mode, armed, altitude, speed, battery bar, link bars and kits. Click a card (or press `1` to `9`)
+  to select that drone. Click a thumbnail to enlarge it.
+- **Right panel**: **Setup** (the guided steps below), **Drone** (the selected drone's HUD: artificial horizon,
+  heading tape, speed and altitude tapes, a larger camera view with detection boxes, and centre / follow-in-3D /
+  enlarge-video buttons) and **Survivors**. Speed, bank and link bars are estimated in the browser from the
+  telemetry the GCS receives, which carries no attitude or RSSI.
+- **Bottom dock**: phase timeline with coverage and served progress bars, the event log, and the action buttons
+  (LOAD and START large, RECALL and the red ABORT guarded by confirmations).
+
+Steps for the operator:
 
 1. **Area**: press **Draw** (`D`) and click the corners on the map, then press `Enter` to close it. Or press
    **Import KML** (`K`).
@@ -40,9 +53,9 @@ card underneath the map (mode, armed, altitude, battery, link, kits). Steps for 
    During the mission, **RECALL** (`R`, brings every drone home) and **ABORT** (`Shift+A`) are always
    visible, and both ask for confirmation.
 
-The survivor list shows each survivor as detected, confirmed, kit en route or served; click a row to zoom to it.
-The **video wall** shows every feed at once, with fps and Garuda boxes; a red NO VIDEO tile says why a feed is
-missing. You can filter the event log by level or text.
+The Survivors tab lists each survivor as detected, confirmed, kit en route or served; click a row to zoom to it.
+On the map, survivors are glowing markers coloured by status. Each camera thumbnail shows fps and Garuda boxes; a
+NO VIDEO tile says why a feed is missing. You can filter the event log by level or text.
 
 **3D tab** (`V` switches between Map and 3D): this tab reads the same live state as the map. It shows every drone
 at its real altitude with a stalk to the ground and a trail, the search area and its walls, the planned sweep

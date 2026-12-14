@@ -8,84 +8,101 @@
 <link rel="stylesheet" href="/static/sanjaya.css">
 </head>
 <body>
-<header id="top">
+<!-- Base layer: full-bleed map (2D) or 3D scene. Every panel floats over it. -->
+<section id="map-wrap" aria-label="Mission map">
+  <div id="map"></div>
+  <div id="view3d" class="view3d hidden" aria-label="3D view"></div>
+</section>
+
+<header id="top" class="glass" aria-label="Mission status">
   <div class="brand">
-    <div class="logo" aria-hidden="true">S</div>
+    <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" class="fillc"/></svg>
     <div><div class="name">SANJAYA</div><div id="preset" class="sub">connecting…</div></div>
   </div>
 
-  <div id="phase-box" class="phase-box" data-phase="OFFLINE" role="status" aria-live="polite">
-    <div class="lbl">Phase</div>
-    <div id="phase" class="phase">CONNECTING</div>
+  <div id="phase-box" class="phase-pill" data-phase="OFFLINE" role="status" aria-live="polite">
+    <i class="dot"></i><span id="phase" class="phase">CONNECTING</span>
   </div>
 
-  <ol id="stepper" class="stepper" aria-label="Mission phases">
-    <li data-ph="SETUP">Setup</li><li data-ph="READY">Ready</li><li data-ph="SEARCH">Search</li>
-    <li data-ph="DELIVER">Deliver</li><li data-ph="DONE">Done</li>
-  </ol>
+  <div class="tstat clock-box"><span class="lbl">Mission clock</span><b id="clock" class="num">--:--</b></div>
 
-  <div class="clock-box"><div class="lbl">Mission clock</div><div id="clock" class="clock">--:--</div></div>
+  <div class="chips" aria-label="Fleet summary">
+    <div id="chip-link" class="fchip" title="Drones with live telemetry"><span class="lbl">Link</span><b class="num">-</b></div>
+    <div id="chip-gps" class="fchip" title="Drones reporting a position"><span class="lbl">GPS</span><b class="num">-</b></div>
+    <div id="chip-batt" class="fchip" title="Lowest battery in the fleet"><span class="lbl">Batt min</span><b class="num">-</b></div>
+    <div class="fchip" title="Drones airborne"><span class="lbl">Air</span><b id="st-air" class="num">0</b></div>
+  </div>
 
-  <div id="stats" class="stats">
-    <div class="stat"><b id="st-found">0</b><span>found<i id="st-expected"></i></span></div>
-    <div class="stat"><b id="st-conf">0</b><span>confirmed</span></div>
-    <div class="stat good"><b id="st-del">0</b><span>delivered</span></div>
-    <div class="stat"><b id="st-kits">-</b><span>kits left</span></div>
-    <div class="stat"><b id="st-air">0</b><span>airborne</span></div>
-    <div class="stat"><b id="st-cov">-</b><span>sweep</span></div>
+  <div class="counters" aria-label="Survivors">
+    <div class="ctr"><span class="lbl">Found</span><b class="num"><span id="st-found">0</span><i id="st-expected"></i></b></div>
+    <div class="ctr conf"><span class="lbl">Confirmed</span><b id="st-conf" class="num">0</b></div>
+    <div class="ctr served"><span class="lbl">Served</span><b id="st-del" class="num">0</b></div>
+    <div class="ctr"><span class="lbl">Kits</span><b id="st-kits" class="num">-</b></div>
   </div>
 
   <div class="top-actions">
     <button id="health" class="chip" type="button" title="Process health">health</button>
-    <button id="b-theme" class="icon-btn" type="button" title="Toggle sunlight theme (T)" aria-label="Toggle theme">&#9728;</button>
+    <button id="b-theme" class="icon-btn" type="button" title="Toggle sunlight theme (T)" aria-label="Toggle theme">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+    </button>
     <button id="b-help" class="icon-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
-    <button id="b-recall" class="btn warn" type="button" data-cmd="RECALL" title="Return all drones to launch (R)">RECALL</button>
-    <button id="b-abort" class="btn danger" type="button" data-cmd="ABORT" title="Land every drone in place (Shift+A)">ABORT</button>
   </div>
 </header>
 
-<main>
-  <section id="map-wrap" aria-label="Mission map">
-    <div id="map"></div>
-    <div id="view3d" class="view3d hidden" aria-label="3D view"></div>
-    <div class="view-tabs" role="tablist" aria-label="View">
-      <button id="tab-2d" type="button" role="tab" class="on" aria-selected="true" title="2D map (V)">Map</button>
-      <button id="tab-3d" type="button" role="tab" aria-selected="false" title="3D view (V)">3D</button>
-    </div>
-    <div id="tools3d" class="map-tools tools3d hidden" role="toolbar" aria-label="3D tools">
-      <button id="t3-reset" type="button" title="Reset view (F)"><span>&#9974;</span> Reset view</button>
-      <label class="sel">Follow
-        <select id="t3-follow" aria-label="Follow drone"><option value="">none</option></select>
-      </label>
-      <span class="hint3d">drag: orbit · right-drag / Shift-drag: pan · wheel: zoom · 1–9: follow</span>
-    </div>
-    <div class="map-tools" role="toolbar" aria-label="Map tools">
-      <button id="t-draw" type="button" title="Draw search area (D)"><span>&#9998;</span> Draw area</button>
-      <label id="t-kml" class="file-btn" title="Import KML (K)"><span>&#8679;</span> Import KML<input type="file" id="kml" accept=".kml,application/vnd.google-earth.kml+xml"></label>
-      <button id="t-fit" type="button" title="Fit map to mission (F)"><span>&#9974;</span> Fit</button>
-    </div>
-    <div id="draw-hint" class="draw-hint hidden" role="status">
-      <b>Drawing area</b> · click to add points · drag points to adjust · <kbd>Backspace</kbd> undo · <kbd>Enter</kbd> done · <kbd>Esc</kbd> cancel
-      <span id="draw-info"></span>
-    </div>
-    <div class="legend" aria-label="Map legend">
-      <label><input type="checkbox" data-layer="plan" checked> Sweep paths</label>
-      <label><input type="checkbox" data-layer="cov" checked> Coverage</label>
-      <label><input type="checkbox" data-layer="trk" checked> Tracks</label>
-      <div class="keys">
-        <span><i style="background:var(--s-cand)"></i>candidate</span>
-        <span><i style="background:var(--s-conf)"></i>confirmed</span>
-        <span><i style="background:var(--s-asg)"></i>assigned</span>
-        <span><i style="background:var(--s-del)"></i>delivered</span>
-      </div>
-    </div>
-    <div id="offline" class="offline hidden">Sanjaya server not answering — retrying…</div>
-  </section>
+<div class="view-tabs glass" role="tablist" aria-label="View">
+  <button id="tab-2d" type="button" role="tab" class="on" aria-selected="true" title="2D map (V)">2D</button>
+  <button id="tab-3d" type="button" role="tab" aria-selected="false" title="3D view (V)">3D</button>
+</div>
 
-  <aside id="rail" aria-label="Mission panel">
+<div class="map-tools glass" role="toolbar" aria-label="Map tools">
+  <button id="t-draw" type="button" title="Draw search area (D)"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg><span>Draw</span></button>
+  <label id="t-kml" class="file-btn" title="Import KML (K)"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>KML</span><input type="file" id="kml" accept=".kml,application/vnd.google-earth.kml+xml"></label>
+  <button id="t-fit" type="button" title="Fit map to mission (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Fit</span></button>
+</div>
+<div id="tools3d" class="map-tools tools3d glass hidden" role="toolbar" aria-label="3D tools">
+  <button id="t3-reset" type="button" title="Reset view (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Reset</span></button>
+  <label class="sel"><span class="lbl">Follow</span>
+    <select id="t3-follow" aria-label="Follow drone"><option value="">none</option></select>
+  </label>
+  <span class="hint3d">drag orbit · right-drag pan · wheel zoom · 1–9 follow</span>
+</div>
+
+<div id="draw-hint" class="draw-hint glass hidden" role="status">
+  <b>Drawing area</b> · click to add points · drag points to adjust · <kbd>Backspace</kbd> undo · <kbd>Enter</kbd> done · <kbd>Esc</kbd> cancel
+  <span id="draw-info"></span>
+</div>
+
+<div class="legend glass" aria-label="Map legend">
+  <label><input type="checkbox" data-layer="plan" checked> Lanes</label>
+  <label><input type="checkbox" data-layer="cov" checked> Coverage</label>
+  <label><input type="checkbox" data-layer="trk" checked> Tracks</label>
+  <div class="keys">
+    <span><i style="--sc:var(--s-cand)"></i>candidate</span>
+    <span><i style="--sc:var(--s-conf)"></i>confirmed</span>
+    <span><i style="--sc:var(--s-asg)"></i>assigned</span>
+    <span><i style="--sc:var(--s-del)"></i>served</span>
+  </div>
+</div>
+
+<div id="offline" class="offline hidden">Sanjaya server not answering — retrying…</div>
+
+<!-- Left rail: one compact card per drone, each with its live video thumbnail (Rule 8.14: every feed visible). -->
+<aside id="rail" class="glass" aria-label="Drones">
+  <div class="panel-h"><span class="lbl">Fleet</span><span class="muted" id="rail-sub">click a drone · 1–9</span></div>
+  <div id="cards" aria-label="Drone cards and video wall: every drone feed at once"></div>
+</aside>
+
+<!-- Right panel: setup flow, selected-drone HUD, survivors. -->
+<aside id="side" class="glass" aria-label="Mission panel">
+  <div id="ptabs" class="seg ptabs" role="tablist" aria-label="Panel">
+    <button type="button" data-tab="setup" class="on">Setup</button>
+    <button type="button" data-tab="drone">Drone</button>
+    <button type="button" data-tab="surv">Survivors <i id="surv-badge"></i></button>
+  </div>
+
+  <div class="pbody">
     <!-- SETUP / READY: guided flow -->
-    <section id="flow" class="card">
-      <h2>Mission setup</h2>
+    <section id="flow" class="pane" data-pane="setup">
       <ol class="flow">
         <li id="f-area" class="fstep">
           <div class="fnum">1</div>
@@ -105,7 +122,7 @@
             <div class="ftitle">Survivors expected</div>
             <div class="row count-row">
               <button id="cnt-minus" class="btn small square" type="button" aria-label="fewer">&minus;</button>
-              <input id="survivors" type="number" min="1" max="99" value="10" inputmode="numeric" aria-label="Survivors expected">
+              <input id="survivors" class="num" type="number" min="1" max="99" value="10" inputmode="numeric" aria-label="Survivors expected">
               <button id="cnt-plus" class="btn small square" type="button" aria-label="more">+</button>
               <label class="switch" title="Keep searching full coverage even after the expected count is found">
                 <input id="uncertain" type="checkbox"><span class="track"></span> Count uncertain
@@ -119,7 +136,6 @@
           <div class="fbody">
             <div class="ftitle">Load mission</div>
             <div id="load-text" class="fdesc">Sends the area to Brahma; it plans sectors and uploads them.</div>
-            <button id="b-load" class="btn primary" type="button" data-cmd="LOAD" title="Load (L)">LOAD MISSION</button>
           </div>
         </li>
         <li id="f-start" class="fstep">
@@ -130,51 +146,97 @@
           </div>
         </li>
       </ol>
-      <button id="b-start" class="start" type="button" data-cmd="START" title="Start (S)">
-        <span class="big">START MISSION</span><span id="start-why" class="why"></span>
-      </button>
     </section>
 
-    <!-- SEARCH / DELIVER / RECALL / DONE: survivors -->
-    <section id="surv-card" class="card hidden">
-      <h2>Survivors <span id="surv-count" class="muted"></span></h2>
+    <!-- Selected drone HUD -->
+    <section id="hud-card" class="pane hidden" data-pane="drone">
+      <div class="hud-head">
+        <span id="hud-icon" class="role-ic"></span>
+        <div class="hud-id"><b id="hud-name">—</b><small id="hud-role"></small></div>
+        <span id="hud-armed" class="badge">SAFE</span>
+      </div>
+      <div class="hud-modes"><span class="lbl">Mode</span><b id="hud-mode" class="num">—</b><span class="lbl">State</span><b id="hud-state" class="num">—</b></div>
+      <canvas id="hud-cv" class="hud-cv" width="320" height="230" aria-label="Attitude, heading, speed and altitude"></canvas>
+      <div class="hud-note">Attitude &amp; speed estimated from position and heading.</div>
+      <div class="hud-cam">
+        <canvas id="hud-cam" width="320" height="180" aria-label="Selected drone camera"></canvas>
+        <div id="hud-cam-msg" class="novideo">NO VIDEO</div>
+        <span id="hud-cam-cap" class="cam-cap num"></span>
+      </div>
+      <div class="hud-grid">
+        <div><span class="lbl">Battery</span><b id="hud-batt" class="num">-</b></div>
+        <div><span class="lbl">Kits</span><b id="hud-kits" class="num">-</b></div>
+        <div><span class="lbl">Sector</span><b id="hud-sector" class="num">-</b></div>
+        <div><span class="lbl">Task</span><b id="hud-task" class="num">-</b></div>
+      </div>
+      <div class="row hud-acts">
+        <button id="hud-centre" class="btn small" type="button" title="Centre the map on this drone">Centre</button>
+        <button id="hud-follow" class="btn small" type="button" title="Follow in the 3D view">Follow 3D</button>
+        <button id="hud-video" class="btn small" type="button" title="Enlarge the video feed">Enlarge video</button>
+      </div>
+    </section>
+
+    <!-- Survivors -->
+    <section id="surv-card" class="pane hidden" data-pane="surv">
+      <div class="panel-h"><span class="lbl">Survivors</span><span id="surv-count" class="muted"></span></div>
       <div id="surv-list" class="surv-list"></div>
     </section>
 
-    <section id="warn-card" class="card warn-card hidden">
-      <h2>Warnings</h2>
+    <section id="warn-card" class="warn-card hidden">
+      <div class="panel-h"><span class="lbl">Warnings</span></div>
       <ul id="warnings"></ul>
     </section>
+  </div>
+</aside>
 
-    <section class="card video-card">
-      <h2>Live video <span class="muted">click a feed to enlarge</span></h2>
-      <div id="videos" aria-label="Video wall: every drone feed at once"></div>
-    </section>
-  </aside>
-</main>
+<!-- Bottom dock: timeline, event log, primary actions -->
+<footer id="dock" class="glass">
+  <section class="timeline" aria-label="Mission timeline">
+    <div class="panel-h"><span class="lbl">Mission timeline</span></div>
+    <ol id="stepper" class="stepper" aria-label="Mission phases">
+      <li data-ph="SETUP"><i></i><span>Setup</span></li><li data-ph="READY"><i></i><span>Ready</span></li>
+      <li data-ph="SEARCH"><i></i><span>Search</span></li><li data-ph="DELIVER"><i></i><span>Deliver</span></li>
+      <li data-ph="DONE"><i></i><span>Done</span></li>
+    </ol>
+    <div class="bars">
+      <div class="bar-row"><span class="lbl">Coverage</span><div class="bar"><div id="cov-bar"></div></div><b id="st-cov" class="num">-</b></div>
+      <div class="bar-row"><span class="lbl">Served</span><div class="bar served"><div id="srv-bar"></div></div><b id="srv-txt" class="num">-</b></div>
+    </div>
+  </section>
 
-<footer id="bottom">
-  <section id="cards" aria-label="Drones"></section>
   <section id="log-panel" aria-label="Event log">
     <div class="log-head">
-      <h2>Events</h2>
+      <span class="lbl">Events</span>
       <div id="log-filters" class="seg" role="group" aria-label="Filter events">
         <button type="button" data-lv="ALL" class="on">All <i id="n-all"></i></button>
         <button type="button" data-lv="INFO">Info <i id="n-info"></i></button>
         <button type="button" data-lv="WARN">Warn <i id="n-warn"></i></button>
         <button type="button" data-lv="ERROR">Error <i id="n-err"></i></button>
       </div>
-      <input id="log-q" type="search" placeholder="Search events  ( / )" aria-label="Search events">
+      <input id="log-q" type="search" placeholder="Search  ( / )" aria-label="Search events">
     </div>
     <div id="log" tabindex="0"></div>
     <button id="log-jump" class="jump hidden" type="button">&#8595; new events</button>
+  </section>
+
+  <section class="actions" aria-label="Mission commands">
+    <div class="primary">
+      <button id="b-load" class="btn load" type="button" data-cmd="LOAD" title="Load (L)"><span class="big">LOAD</span><span class="why">send area to Brahma</span></button>
+      <button id="b-start" class="start" type="button" data-cmd="START" title="Start (S)">
+        <span class="big">START</span><span id="start-why" class="why"></span>
+      </button>
+    </div>
+    <div class="guarded">
+      <button id="b-recall" class="btn warn" type="button" data-cmd="RECALL" title="Return all drones to launch (R)">RECALL</button>
+      <button id="b-abort" class="btn danger" type="button" data-cmd="ABORT" title="Land every drone in place (Shift+A)">ABORT</button>
+    </div>
   </section>
 </footer>
 
 <div id="toast" class="toast hidden" role="status" aria-live="assertive"></div>
 
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="m-title">
-  <div class="m-box">
+  <div class="m-box glass">
     <h2 id="m-title"></h2>
     <div id="m-body"></div>
     <div class="m-actions">
@@ -185,7 +247,7 @@
 </div>
 
 <div id="help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="h-title">
-  <div class="m-box">
+  <div class="m-box glass">
     <h2 id="h-title">Keyboard shortcuts</h2>
     <table class="keys-table">
       <tr><td><kbd>D</kbd></td><td>Draw search area on the map</td></tr>
@@ -196,12 +258,12 @@
       <tr><td><kbd>R</kbd></td><td>Recall all drones (asks to confirm)</td></tr>
       <tr><td><kbd>Shift</kbd>+<kbd>A</kbd></td><td>Abort: land in place (asks to confirm)</td></tr>
       <tr><td><kbd>F</kbd></td><td>Fit map to mission / reset 3D view</td></tr>
-      <tr><td><kbd>V</kbd></td><td>Switch between Map and 3D view</td></tr>
-      <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Centre map on drone 1–9 (3D: follow it; <kbd>0</kbd> stops following)</td></tr>
+      <tr><td><kbd>V</kbd></td><td>Switch between 2D map and 3D view</td></tr>
+      <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Select drone 1–9 and centre on it (3D: follow it; <kbd>0</kbd> stops following)</td></tr>
       <tr><td><kbd>/</kbd></td><td>Search the event log</td></tr>
-      <tr><td><kbd>T</kbd></td><td>Toggle sunlight (light) theme</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Toggle sunlight (high-contrast) theme</td></tr>
       <tr><td><kbd>?</kbd></td><td>This help</td></tr>
-      <tr><td><kbd>Esc</kbd></td><td>Close dialog / cancel drawing</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Close dialog / video / cancel drawing</td></tr>
     </table>
     <div class="m-actions"><button id="h-close" class="btn" type="button">Close</button></div>
   </div>

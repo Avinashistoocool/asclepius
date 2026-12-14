@@ -42,7 +42,7 @@
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(50, 1, 0.5, 20000);
     cam.target = new THREE.Vector3();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 1.1));
+    scene.add(new THREE.HemisphereLight(0xcff7f3, 0x1a2230, 1.1));
     const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(200, 400, 150); scene.add(sun);
     ["ground", "area", "plan", "cov", "trails", "surv", "targets", "drones"].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
     bindControls();
@@ -146,10 +146,10 @@
   }
   function label(text, color, scale) {
     const c = document.createElement("canvas"), g = c.getContext("2d"), fs = 44;
-    g.font = "bold " + fs + "px system-ui, sans-serif";
+    g.font = "bold " + fs + "px ui-monospace, Consolas, monospace";
     const w = Math.ceil(g.measureText(text).width) + 28;
     c.width = w; c.height = fs + 22;
-    g.font = "bold " + fs + "px system-ui, sans-serif";
+    g.font = "bold " + fs + "px ui-monospace, Consolas, monospace";
     g.fillStyle = color; g.beginPath();
     if (g.roundRect) g.roundRect(0, 0, w, c.height, 12); else g.rect(0, 0, w, c.height);
     g.fill();
@@ -195,7 +195,7 @@
     // North arrow on the ground.
     const n = new THREE.Mesh(new THREE.ConeGeometry(4, 12, 3), new THREE.MeshBasicMaterial({ color: css("--bad") }));
     n.rotation.x = -Math.PI / 2; n.position.set(-size / 2 + 10, 0.5, -size / 2 + 10); groups.ground.add(n);
-    const nl = label("N", "#ffffff", 0.8); nl.position.set(-size / 2 + 10, 6, -size / 2 + 22); groups.ground.add(nl);
+    const nl = label("N", css("--acc"), 0.8); nl.position.set(-size / 2 + 10, 6, -size / 2 + 22); groups.ground.add(nl);
   }
   function buildPlan(S) {
     const key = JSON.stringify((S.plan || []).map((p) => [p.sysid, p.swath_m, p.path.length, p.path[0], p.path[p.path.length - 1]]));
@@ -216,7 +216,7 @@
     const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.1, emissive: col, emissiveIntensity: 0.25 });
     const nose = new THREE.Mesh(new THREE.ConeGeometry(2.2, 6, 4), mat);
     nose.rotation.x = -Math.PI / 2; body.add(nose);           // points -z (north) at heading 0
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(9, 0.6, 0.9), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(9, 0.6, 0.9), new THREE.MeshStandardMaterial({ color: 0x2a3440, metalness: 0.4, roughness: 0.5 }));
     body.add(arm); const arm2 = arm.clone(); arm2.rotation.y = Math.PI / 2; body.add(arm2);
     root.add(body);
     const stalk = line([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -1, 0)], col, { opacity: 0.6 });
@@ -241,7 +241,7 @@
       const txt = (nameOf[d.sysid] || d.name) + "  " + alt.toFixed(0) + " m" + (d.link_ok === false ? "  NO LINK" : "");
       if (!o.label || o.label.userData.text !== txt) {
         if (o.label) { o.root.remove(o.label); o.label.material.map.dispose(); o.label.material.dispose(); }
-        o.label = label(txt, d.link_ok === false ? "#ff4d4f" : col, 0.9); o.label.position.set(0, 8, 0); o.root.add(o.label);
+        o.label = label(txt, d.link_ok === false ? "#ff4d5e" : col, 0.9); o.label.position.set(0, 8, 0); o.root.add(o.label);
       }
       // 3D trail (keeps altitude) + ground coverage while searching.
       const t = trails[d.sysid] || (trails[d.sysid] = { pts: [], cov: [], line: null, ribbon: null, covN: 0 });

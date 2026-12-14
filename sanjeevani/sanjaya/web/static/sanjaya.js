@@ -3,7 +3,9 @@
   "use strict";
   const POLL_MS = 500, VIDEO_MS = 200, FRAME_W = 1280, FRAME_H = 720, SLOW_MS = 500, LOG_KEEP = 500;
   const MIN_BATT = 80, DEFAULT_SURVIVORS = 10;
-  const COLORS = ["#4da3ff", "#2fd463", "#ffb020", "#c58cff", "#ff6f91", "#2fd0d6", "#ff8a3d", "#e6e14a"];
+  const COLORS = ["#2fd6c9", "#6aa8ff", "#c79bff", "#7ee08a", "#ff8fb1", "#f2d36b", "#ff9f5a", "#9be7ff"];
+  const ICON_SEARCH = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>';
+  const ICON_DELIVER = '<svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg>';
   const PHASES = ["SETUP", "READY", "SEARCH", "DELIVER", "RECALL", "DONE"];
   const SV_COL = { CANDIDATE: "--s-cand", CONFIRMED: "--s-conf", ASSIGNED: "--s-asg", DELIVERED: "--s-del", REJECTED: "--s-rej" };
   const $ = (id) => document.getElementById(id);
@@ -274,21 +276,21 @@
   }
   function pendingLoad() { return $("b-load").disabled === false && !(draft && draft.length >= 3); }
 
-  // ------------------------------------------------------------------ video wall (every feed at once)
-  function buildWall(fleet) {
-    const wall = $("videos");
-    wall.innerHTML = ""; tiles = {};
-    const drones = fleet.drones.filter((d) => d.search).concat(fleet.drones.filter((d) => !d.search));
-    wall.classList.toggle("solo", drones.length === 1);
-    drones.forEach((d) => wall.appendChild(makeTile(d)));
+  // ------------------------------------------------------------------ video tiles (one per drone card: every feed at once)
+  let bigRec = null;
+  function setBig(rec) {
+    // The rail is a backdrop-filter container (it would trap position:fixed), so the enlarged tile moves to <body>.
+    if (bigRec) { bigRec.el.classList.remove("big"); bigRec.home.insertBefore(bigRec.el, bigRec.home.firstChild); }
+    bigRec = rec && rec !== bigRec ? rec : null;
+    if (bigRec) { document.body.appendChild(bigRec.el); bigRec.el.classList.add("big"); }
   }
   function makeTile(d) {
     const t = document.createElement("div");
     t.className = "tile dead"; t.title = d.name + ": click to enlarge";
-    t.innerHTML = '<img alt=""><canvas></canvas><div class="novideo">NO VIDEO<small></small></div>' +
+    t.innerHTML = '<img alt=""><canvas></canvas><div class="novideo">NO VIDEO<small></small></div><span class="live">LIVE</span>' +
       '<div class="cap"><span><b style="color:' + colorOf[d.sysid] + '">' + esc(d.name) + '</b><span class="role">' + esc(d.role) +
       '</span></span><span class="stats">-- fps · -- ms</span></div>';
-    t.onclick = () => t.classList.toggle("big");
+    t.onclick = (e) => { e.stopPropagation(); setBig(tiles[d.sysid]); };
     const rec = { el: t, img: t.querySelector("img"), cv: t.querySelector("canvas"), stats: t.querySelector(".stats"),
       why: t.querySelector(".novideo small"), d: d, url: null, busy: false, ageMs: null };
     if (d.video_type === "none") rec.why.textContent = "video: none in fleet YAML (Rule 8.14)";
@@ -330,7 +332,7 @@
     g.lineWidth = 2; g.font = "bold 11px sans-serif";
     dets.forEach((d) => {
       const b = d.bbox;
-      g.strokeStyle = d.purpose === "NADIR_RETAG" ? "#4da3ff" : "#ff4d4f";
+      g.strokeStyle = d.purpose === "NADIR_RETAG" ? "#2fd6c9" : "#ff4d5e";
       g.strokeRect(ox + b[0] * s, oy + b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
       g.fillStyle = g.strokeStyle;
       g.fillText(d.cls + " " + fix(d.conf, 2), ox + b[0] * s, oy + b[1] * s - 3);
@@ -342,12 +344,12 @@
   }
 
   // ------------------------------------------------------------------ map layers
-  const ARROW = '<svg viewBox="0 0 34 34"><path d="M17 3 L28 29 L17 23 L6 29 Z" fill="FILL" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+  const ARROW = '<svg viewBox="0 0 34 34"><path d="M17 3 L28 29 L17 23 L6 29 Z" fill="FILL" stroke="#0b0f14" stroke-width="2" stroke-linejoin="round"/></svg>';
   function renderMap() {
     const m = S.mission;
     lyr.boundary.clearLayers();
     if (m && m.boundary && m.boundary.length) {
-      const poly = L.polygon(m.boundary, { color: css("--fg"), weight: 3, fill: true, fillOpacity: 0.04, fillColor: css("--fg") }).addTo(lyr.boundary);
+      const poly = L.polygon(m.boundary, { color: css("--acc"), weight: 2, fill: true, fillOpacity: 0.03, fillColor: css("--acc") }).addTo(lyr.boundary);
       if (!fitted && !draft) { map.fitBounds(poly.getBounds().pad(0.12)); fitted = true; }
     }
     const lat0 = map.getCenter().lat, mpp = mPerPx(lat0);
@@ -355,15 +357,16 @@
     (S.plan || []).forEach((pl) => {
       if (pl.path.length < 2) return;
       const col = colorOf[pl.sysid] || "#888";
-      if (pl.swath_m) L.polyline(pl.path, { color: col, weight: Math.max(2, pl.swath_m / mpp), opacity: 0.1, lineCap: "butt", lineJoin: "round", interactive: false }).addTo(lyr.plan);
-      L.polyline(pl.path, { color: col, weight: 2, opacity: 0.85, dashArray: "6 6" }).addTo(lyr.plan);
+      if (pl.swath_m) L.polyline(pl.path, { color: col, weight: Math.max(2, pl.swath_m / mpp), opacity: 0.06, lineCap: "butt", lineJoin: "round", interactive: false }).addTo(lyr.plan);
+      L.polyline(pl.path, { color: col, weight: 1, opacity: 0.35, dashArray: "4 6", interactive: false }).addTo(lyr.plan);
     });
     const swathOf = {}; (S.plan || []).forEach((pl) => (swathOf[pl.sysid] = pl.swath_m));
     lyr.surv.clearLayers();
     (S.survivors || []).forEach((s) => {
       const col = css(SV_COL[s.status] || "--fg");
-      if (s.status !== "REJECTED") L.circle([s.lat, s.lon], { radius: Math.max(1, s.sigma_m), color: col, weight: 1, fillOpacity: 0.12, interactive: false }).addTo(lyr.surv);
-      L.circleMarker([s.lat, s.lon], { radius: s.status === "REJECTED" ? 4 : 8, color: "#000", weight: 2, fillColor: col, fillOpacity: 1 })
+      if (s.status !== "REJECTED") L.circle([s.lat, s.lon], { radius: Math.max(1, s.sigma_m), color: col, weight: 1, fillOpacity: 0.08, opacity: 0.5, dashArray: "3 4", interactive: false }).addTo(lyr.surv);
+      L.marker([s.lat, s.lon], { zIndexOffset: 500, icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11],
+        html: '<div class="sv-mk' + (s.status === "REJECTED" ? " rej" : s.status === "CANDIDATE" || s.status === "CONFIRMED" ? " pulse" : "") + '" style="--sc:' + col + '"><i></i><b>#' + s.sid + "</b></div>" }) })
         .bindTooltip("Survivor #" + s.sid + " · " + s.status + (s.found_by != null ? " · found by " + (nameOf[s.found_by] || s.found_by) : ""), { direction: "top" })
         .addTo(lyr.surv);
     });
@@ -371,8 +374,8 @@
       if (d.lat == null || d.lon == null) return;
       const ll = [d.lat, d.lon], col = colorOf[d.sysid] || "#fff";
       if (!tracks[d.sysid]) {
-        tracks[d.sysid] = L.polyline([], { color: col, weight: 2, opacity: 0.8 }).addTo(lyr.trk);
-        covTracks[d.sysid] = L.polyline([], { color: col, opacity: 0.22, lineCap: "round", lineJoin: "round", interactive: false, pane: "cov" }).addTo(lyr.cov);
+        tracks[d.sysid] = L.polyline([], { color: col, weight: 1.5, opacity: 0.7 }).addTo(lyr.trk);
+        covTracks[d.sysid] = L.polyline([], { color: col, opacity: 0.18, lineCap: "round", lineJoin: "round", interactive: false, pane: "cov" }).addTo(lyr.cov);
       }
       const tr = tracks[d.sysid], pts = tr.getLatLngs(), last = pts[pts.length - 1];
       if (!last || map.distance(last, ll) > 1) {
@@ -382,7 +385,7 @@
       covTracks[d.sysid].setStyle({ weight: Math.max(2, (swathOf[d.sysid] || 0) / mpp) });
       if (!droneMk[d.sysid]) {
         droneMk[d.sysid] = L.marker(ll, { zIndexOffset: 1000, icon: L.divIcon({ className: "", iconSize: [34, 34], iconAnchor: [17, 17],
-          html: '<div class="drone-mk"><div class="arrow">' + ARROW.replace("FILL", col) + '</div><div class="tag" style="background:' + col + '"></div></div>' }) })
+          html: '<div class="drone-mk"><div class="arrow">' + ARROW.replace("FILL", col) + '</div><div class="tag" style="--c:' + col + '"></div></div>' }) })
           .addTo(lyr.drones);
       }
       const mk = droneMk[d.sysid].setLatLng(ll), el = mk.getElement();
@@ -390,6 +393,7 @@
         el.querySelector(".arrow").style.transform = "rotate(" + (d.heading_deg || 0) + "deg)";
         el.querySelector(".tag").textContent = d.name + (d.alt_rel_m != null && d.alt_rel_m > 0.5 ? " " + fix(d.alt_rel_m, 0) + "m" : "");
         el.querySelector(".drone-mk").classList.toggle("lost", d.link_ok === false);
+        el.querySelector(".drone-mk").classList.toggle("sel", d.sysid === sel);
       }
       updateSweep(d);
     });
@@ -450,32 +454,209 @@
   }
   const orderedFleet = () => S.fleet.drones.filter((f) => f.search).concat(S.fleet.drones.filter((f) => !f.search));
 
-  // ------------------------------------------------------------------ drone strip
+  // ------------------------------------------------------------------ drone rail (cards with live thumbnails) + selection
+  let sel = null, cardEl = {};
+  const kin = {};
+  const roleIcon = (f) => (f.search ? ICON_SEARCH : ICON_DELIVER);
+  function buildCards() {
+    const box = $("cards");
+    box.innerHTML = ""; tiles = {}; cardEl = {}; setBig(null);
+    orderedFleet().forEach((f, i) => {
+      const c = document.createElement("div");
+      c.className = "dcard"; c.dataset.sysid = f.sysid; c.style.setProperty("--c", colorOf[f.sysid]);
+      c.title = "Click or press " + (i + 1) + " to select " + f.name;
+      const t = makeTile(f); c.appendChild(t); tiles[f.sysid].home = c;
+      const info = document.createElement("div"); info.className = "info"; c.appendChild(info);
+      box.appendChild(c); cardEl[f.sysid] = { el: c, info: info };
+    });
+    if (sel == null || !cardEl[sel]) sel = orderedFleet().length ? orderedFleet()[0].sysid : null;
+  }
+  // /api/state carries no speed, roll, pitch or RSSI: estimate speed from successive fixes and bank from turn rate.
+  function updateKin() {
+    const now = performance.now() / 1000;
+    (S.drones || []).forEach((d) => {
+      if (d.lat == null) return;
+      const k = kin[d.sysid];
+      if (!k) { kin[d.sysid] = { t: now, lat: d.lat, lon: d.lon, hdg: d.heading_deg || 0, spd: 0, bank: 0, vs: 0, alt: d.alt_rel_m || 0 }; return; }
+      const dt = now - k.t;
+      if (dt < 0.3) return;
+      const dist = map.distance([k.lat, k.lon], [d.lat, d.lon]);
+      const spd = dist / dt;
+      let dh = ((d.heading_deg || 0) - k.hdg + 540) % 360 - 180;
+      const rate = dh / dt * Math.PI / 180;
+      const bank = Math.max(-35, Math.min(35, Math.atan(spd * rate / 9.81) * 180 / Math.PI));
+      k.spd = k.spd * 0.5 + spd * 0.5; k.bank = k.bank * 0.5 + bank * 0.5;
+      k.vs = k.vs * 0.5 + (((d.alt_rel_m || 0) - k.alt) / dt) * 0.5;
+      k.t = now; k.lat = d.lat; k.lon = d.lon; k.hdg = d.heading_deg || 0; k.alt = d.alt_rel_m || 0;
+    });
+  }
+  // Link quality indicator from what we do know: telemetry link plus the health of the video feed.
+  function linkBars(d, f, v) {
+    if (d.link_ok !== true) return 0;
+    if (f.video_type === "none") return 3;
+    if (!v || !v.ok) return 2;
+    return v.fps >= 8 && (v.age_s == null || v.age_s < 0.5) ? 4 : 3;
+  }
   function renderCards() {
     const byId = {}; (S.drones || []).forEach((d) => (byId[d.sysid] = d));
-    const fd = S.fleet.drones.filter((f) => f.search).concat(S.fleet.drones.filter((f) => !f.search));
-    $("cards").innerHTML = fd.map((f, i) => {
-      const d = byId[f.sysid] || {}, v = (S.video || {})[f.sysid] || {};
+    orderedFleet().forEach((f) => {
+      const ce = cardEl[f.sysid]; if (!ce) return;
+      const d = byId[f.sysid] || {}, v = (S.video || {})[f.sysid] || {}, k = kin[f.sysid] || {};
       const b = d.battery_pct, bc = b == null ? "" : b < 30 ? " low" : b < MIN_BATT ? " mid" : "";
-      const link = d.link_ok === true;
-      return '<div class="dcard' + (d.link_ok === false && d.state !== undefined ? " lost" : "") + '" style="--c:' + colorOf[f.sysid] + '" data-sysid="' + f.sysid + '" title="Click or press ' + (i + 1) + ' to centre the map">' +
-        '<div class="h"><span class="nm">' + esc(f.name) + "<small>" + esc(f.role) + "</small></span>" +
+      const bars = linkBars(d, f, v), lost = d.link_ok === false;
+      const dot = lost ? "bad" : d.link_ok !== true ? "" : bars < 3 || (b != null && b < MIN_BATT) ? "warn" : "ok";
+      ce.el.classList.toggle("sel", f.sysid === sel);
+      ce.el.classList.toggle("lost", lost);
+      ce.info.innerHTML =
+        '<div class="h"><span class="role-ic">' + roleIcon(f) + '</span><span class="nm">' + esc(f.name) + "<small>" + esc(f.role) + '</small></span><i class="sdot ' + dot + '"></i></div>' +
+        '<div class="modeline"><span class="badge mode">' + esc(d.mode || "NO MODE") + "</span>" +
         (d.armed ? '<span class="badge armed">ARMED</span>' : '<span class="badge">SAFE</span>') + "</div>" +
-        '<div class="h"><span class="badge mode">' + esc(d.mode || "NO MODE") + '</span><span class="badge">' + esc(d.state || "-") + "</span></div>" +
-        '<div class="kv"><div><span>Alt</span><br><b>' + fix(d.alt_rel_m, 1) + '</b> m</div><div><span>Battery</span><br><b>' + fix(b, 0) + "</b>%</div></div>" +
-        '<div class="batt' + bc + '"><div style="width:' + (b == null ? 0 : Math.max(0, Math.min(100, b))) + '%"></div></div>' +
-        '<div class="foot"><span class="link' + (link ? "" : " bad") + '">' + (link ? "LINK" : "NO LINK") + "</span>" +
-        "<span>" + (f.video_type === "none" ? "no cam" : v.ok ? fix(v.fps, 0) + " fps" : "NO VIDEO") + "</span>" +
-        "<span>kits " + (d.kits_left != null ? d.kits_left : f.kits) + "/" + f.kits + "</span></div></div>";
-    }).join("");
+        '<div class="kv"><span><b>' + fix(d.alt_rel_m, 0) + "</b> m</span><span><b>" + fix(k.spd, 1) + "</b> m/s</span></div>" +
+        '<div class="batt' + bc + '"><div class="bb"><div style="width:' + (b == null ? 0 : Math.max(0, Math.min(100, b))) + '%"></div></div>' + fix(b, 0) + "%</div>" +
+        '<div class="foot"><span class="rssi' + (bars === 0 ? " none" : bars < 3 ? " weak" : "") + '" title="Link: telemetry + video health">' +
+        [1, 2, 3, 4].map((n) => "<i" + (n <= bars ? ' class="on"' : "") + "></i>").join("") + "</span>" +
+        "<span>" + (lost ? "NO LINK" : f.video_type === "none" ? "no cam" : v.ok ? fix(v.fps, 0) + " fps" : "no video") + "</span>" +
+        "<span>kits " + (d.kits_left != null ? d.kits_left : f.kits) + "/" + f.kits + "</span></div>";
+    });
   }
-  $("cards").onclick = (e) => { const c = e.target.closest(".dcard"); if (c) focusDrone(Number(c.dataset.sysid)); };
+  $("cards").onclick = (e) => { const c = e.target.closest(".dcard"); if (c) selectDrone(Number(c.dataset.sysid), true); };
+  function selectDrone(sysid, focus) {
+    sel = sysid;
+    if (!preStart() || tab !== "setup") setTab("drone");
+    if (S) { renderCards(); renderHud(); renderMap(); }
+    if (focus) focusDrone(sysid);
+  }
   function focusDrone(sysid) {
     if (view3d && V3) return V3.follow(sysid);
     const d = ((S && S.drones) || []).find((x) => x.sysid === sysid);
     if (d && d.lat != null) map.setView([d.lat, d.lon], Math.max(map.getZoom(), 18));
     else toast((nameOf[sysid] || "drone") + ": no position yet", true);
   }
+
+  // ------------------------------------------------------------------ right panel tabs
+  let tab = "setup", lastPre = null;
+  function setTab(t) {
+    tab = t;
+    document.querySelectorAll("#ptabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    document.querySelectorAll("#side .pane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== t));
+    if (t === "drone" && S) renderHud();
+  }
+  $("ptabs").onclick = (e) => { const b = e.target.closest("button"); if (b) setTab(b.dataset.tab); };
+
+  // ------------------------------------------------------------------ HUD for the selected drone
+  function renderHud() {
+    if (tab !== "drone" || !S) return;
+    const f = S.fleet.drones.find((x) => x.sysid === sel);
+    if (!f) return;
+    const d = (S.drones || []).find((x) => x.sysid === sel) || {}, k = kin[sel] || {};
+    $("hud-icon").innerHTML = roleIcon(f); $("hud-icon").style.setProperty("--c", colorOf[sel]);
+    $("hud-name").textContent = f.name; $("hud-role").textContent = f.role + " · sysid " + f.sysid;
+    $("hud-armed").textContent = d.armed ? "ARMED" : "SAFE"; $("hud-armed").className = "badge" + (d.armed ? " armed" : "");
+    $("hud-mode").textContent = d.mode || "—"; $("hud-state").textContent = d.state || "—";
+    $("hud-batt").textContent = d.battery_pct != null ? fix(d.battery_pct, 0) + "%" : "-";
+    $("hud-batt").style.color = d.battery_pct == null ? "" : d.battery_pct < 30 ? "var(--bad)" : d.battery_pct < MIN_BATT ? "var(--warn)" : "";
+    $("hud-kits").textContent = (d.kits_left != null ? d.kits_left : f.kits) + "/" + f.kits;
+    $("hud-sector").textContent = d.sector_id != null ? d.sector_id : "-";
+    $("hud-task").textContent = d.task_tid != null ? d.task_tid : "-";
+    drawHud($("hud-cv"), d, k);
+  }
+  function drawHud(cv, d, k) {
+    const dpr = window.devicePixelRatio || 1, W = 320, H = 230;
+    if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+    const g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const acc = css("--acc") || "#2fd6c9", warn = css("--warn") || "#f5a524", sky = "#0f2a3d", gnd = "#2a2016";
+    const mono = "11px " + (css("--mono") || "monospace");
+    g.clearRect(0, 0, W, H); g.fillStyle = "#070a0e"; g.fillRect(0, 0, W, H);
+    // attitude indicator
+    const cx = W / 2, cy = 128, r = 78, bank = (k.bank || 0) * Math.PI / 180;
+    const pitch = d.alt_rel_m > 1 ? -Math.min(8, (k.spd || 0) * 0.5) : 0, ppd = 3;
+    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
+    g.translate(cx, cy); g.rotate(-bank); g.translate(0, pitch * ppd);
+    g.fillStyle = sky; g.fillRect(-200, -200, 400, 200); g.fillStyle = gnd; g.fillRect(-200, 0, 400, 200);
+    g.strokeStyle = "rgba(255,255,255,0.85)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-200, 0); g.lineTo(200, 0); g.stroke();
+    g.font = "9px monospace"; g.fillStyle = "rgba(255,255,255,0.7)"; g.lineWidth = 1;
+    for (let p = -20; p <= 20; p += 5) {
+      if (!p) continue;
+      const y = -p * ppd, w = p % 10 ? 10 : 22;
+      g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke();
+      if (!(p % 10)) g.fillText(String(Math.abs(p)), w + 3, y + 3);
+    }
+    g.restore();
+    g.strokeStyle = "rgba(255,255,255,0.18)"; g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+    // bank scale + pointer
+    g.save(); g.translate(cx, cy); g.strokeStyle = "rgba(255,255,255,0.6)";
+    [-45, -30, -20, -10, 0, 10, 20, 30, 45].forEach((a) => {
+      const t = (a - 90) * Math.PI / 180, l = a % 30 ? 5 : 9;
+      g.beginPath(); g.moveTo(Math.cos(t) * r, Math.sin(t) * r); g.lineTo(Math.cos(t) * (r - l), Math.sin(t) * (r - l)); g.stroke();
+    });
+    g.rotate(-bank); g.fillStyle = acc; g.beginPath(); g.moveTo(0, -r + 10); g.lineTo(-5, -r + 18); g.lineTo(5, -r + 18); g.closePath(); g.fill();
+    g.restore();
+    // aircraft symbol
+    g.strokeStyle = warn; g.lineWidth = 3; g.lineCap = "round";
+    g.beginPath(); g.moveTo(cx - 40, cy); g.lineTo(cx - 14, cy); g.lineTo(cx - 8, cy + 7); g.moveTo(cx + 40, cy); g.lineTo(cx + 14, cy); g.lineTo(cx + 8, cy + 7); g.stroke();
+    g.fillStyle = warn; g.beginPath(); g.arc(cx, cy, 2.5, 0, Math.PI * 2); g.fill();
+    // heading tape
+    const hdg = d.heading_deg || 0, tx0 = 56, tx1 = W - 56, tw = tx1 - tx0, pxd = 2.2;
+    g.save(); g.beginPath(); g.rect(tx0, 4, tw, 26); g.clip();
+    g.fillStyle = "rgba(255,255,255,0.04)"; g.fillRect(tx0, 4, tw, 26);
+    g.strokeStyle = "rgba(255,255,255,0.55)"; g.fillStyle = "rgba(255,255,255,0.8)"; g.lineWidth = 1; g.font = mono; g.textAlign = "center";
+    for (let a = Math.floor((hdg - 60) / 5) * 5; a <= hdg + 60; a += 5) {
+      const x = W / 2 + (a - hdg) * pxd, n = ((a % 360) + 360) % 360;
+      g.beginPath(); g.moveTo(x, 30); g.lineTo(x, n % 15 ? 26 : 22); g.stroke();
+      if (!(n % 30)) g.fillText({ 0: "N", 90: "E", 180: "S", 270: "W" }[n] || String(n / 10), x, 17);
+    }
+    g.restore();
+    g.fillStyle = "#070a0e"; g.strokeStyle = acc; g.lineWidth = 1;
+    roundBox(g, W / 2 - 22, 30, 44, 17); g.fill(); g.stroke();
+    g.fillStyle = acc; g.font = "bold " + mono; g.textAlign = "center"; g.fillText(String(Math.round(((hdg % 360) + 360) % 360)).padStart(3, "0") + "\u00b0", W / 2, 42);
+    // speed (left) and altitude (right) tapes
+    tape(g, 4, 50, 46, 160, k.spd || 0, 1, 2, "m/s", acc, false);
+    tape(g, W - 50, 50, 46, 160, d.alt_rel_m || 0, 5, 1.6, "m", acc, true);
+    g.textAlign = "start";
+  }
+  function roundBox(g, x, y, w, h) { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, 4); else g.rect(x, y, w, h); }
+  function tape(g, x, y, w, h, val, step, pxu, unit, acc, right) {
+    const mid = y + h / 2;
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    g.fillStyle = "rgba(255,255,255,0.04)"; g.fillRect(x, y, w, h);
+    g.strokeStyle = "rgba(255,255,255,0.5)"; g.fillStyle = "rgba(255,255,255,0.75)"; g.font = "10px monospace"; g.lineWidth = 1;
+    g.textAlign = right ? "left" : "right";
+    const span = h / 2 / (pxu * (step < 5 ? 10 : 2));
+    const u = step < 5 ? 10 : 2;
+    for (let v = Math.floor((val - span) / step) * step; v <= val + span; v += step) {
+      if (v < 0) continue;
+      const yy = mid - (v - val) * pxu * u;
+      const tx = right ? x : x + w;
+      g.beginPath(); g.moveTo(tx, yy); g.lineTo(right ? x + 6 : x + w - 6, yy); g.stroke();
+      if (!(Math.round(v / step) % 2)) g.fillText(String(v), right ? x + 9 : x + w - 9, yy + 3);
+    }
+    g.restore();
+    g.fillStyle = "#070a0e"; g.strokeStyle = acc; roundBox(g, x, mid - 10, w, 20); g.fill(); g.stroke();
+    g.fillStyle = acc; g.font = "bold 12px monospace"; g.textAlign = "center"; g.fillText(val.toFixed(step < 5 ? 1 : 0), x + w / 2, mid + 4);
+    g.fillStyle = "rgba(255,255,255,0.55)"; g.font = "9px monospace"; g.fillText(unit.toUpperCase(), x + w / 2, y + h + 11);
+  }
+  // Enlarged camera thumbnail of the selected drone, copied from its card tile.
+  function paintHudCam() {
+    if (tab !== "drone") return;
+    const r = tiles[sel], cv = $("hud-cam"), msg = $("hud-cam-msg");
+    const live = r && !r.el.classList.contains("dead") && r.img.naturalWidth;
+    msg.classList.toggle("hidden", !!live);
+    if (r && r.d.video_type === "none") msg.textContent = "NO CAMERA"; else msg.textContent = "NO VIDEO";
+    $("hud-cam-cap").textContent = r ? r.stats.textContent : "";
+    if (!live) return;
+    const g = cv.getContext("2d"), W = cv.width, H = cv.height;
+    g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+    const s = Math.min(W / r.img.naturalWidth, H / r.img.naturalHeight), iw = r.img.naturalWidth * s, ih = r.img.naturalHeight * s;
+    g.drawImage(r.img, (W - iw) / 2, (H - ih) / 2, iw, ih);
+    const dets = (S && S.dets && S.dets[sel]) || [], fs = Math.min(W / FRAME_W, H / FRAME_H), ox = (W - FRAME_W * fs) / 2, oy = (H - FRAME_H * fs) / 2;
+    g.lineWidth = 2;
+    dets.forEach((dt) => { const b = dt.bbox; g.strokeStyle = dt.purpose === "NADIR_RETAG" ? "#2fd6c9" : "#ff4d5e"; g.strokeRect(ox + b[0] * fs, oy + b[1] * fs, (b[2] - b[0]) * fs, (b[3] - b[1]) * fs); });
+  }
+  setInterval(paintHudCam, VIDEO_MS);
+  $("hud-centre").onclick = () => { if (view3d) setView(false); focusDrone(sel); };
+  $("hud-follow").onclick = () => { if (!view3d) setView(true); if (V3) V3.follow(sel); };
+  $("hud-video").onclick = () => tiles[sel] && setBig(tiles[sel]);
 
   // ------------------------------------------------------------------ survivors list
   function renderSurvivors() {
@@ -555,6 +736,20 @@
     $("st-air").textContent = p.airborne || 0;
     const sp = sweepPct();
     $("st-cov").textContent = sp == null ? "-" : sp + "%";
+    $("cov-bar").style.width = (sp || 0) + "%";
+    const found = p.survivors || 0, served = p.delivered || 0, den = Math.max(found, exp || 0);
+    $("srv-bar").style.width = (den ? Math.min(100, 100 * served / den) : 0) + "%";
+    $("srv-txt").textContent = served + " / " + (den || "-");
+    $("surv-badge").textContent = found ? String(found) : "";
+    const dr = S.drones || [], n = S.fleet.drones.length;
+    const chip = (id, txt, cls) => { const c = $(id); c.querySelector("b").textContent = txt; c.classList.remove("ok", "mid", "bad"); if (cls) c.classList.add(cls); };
+    const nl = dr.filter((d) => d.link_ok === true).length;
+    chip("chip-link", nl + "/" + n, !online ? "bad" : nl === n ? "ok" : nl ? "mid" : "bad");
+    const gpsWarn = ((m && (m.not_ready || m.warnings)) || []).some((w) => /gps/i.test(String(w)));
+    const ng = dr.filter((d) => d.lat != null).length;
+    chip("chip-gps", ng + "/" + n, ng === n && !gpsWarn ? "ok" : ng ? "mid" : "bad");
+    const bs = dr.map((d) => d.battery_pct).filter((b) => b != null), bmin = bs.length ? Math.min.apply(null, bs) : null;
+    chip("chip-batt", bmin == null ? "-" : Math.round(bmin) + "%", bmin == null ? "" : bmin < 30 ? "bad" : bmin < MIN_BATT ? "mid" : "ok");
     const inFlight = ph === "SEARCH" || ph === "DELIVER";
     $("b-recall").disabled = !inFlight;
     $("b-abort").disabled = !online || ph === "DONE";
@@ -576,16 +771,16 @@
     if (key !== fleetKey) {
       fleetKey = key; colorOf = {}; nameOf = {};
       fleet.drones.forEach((d, i) => { colorOf[d.sysid] = COLORS[i % COLORS.length]; nameOf[d.sysid] = d.name; });
-      buildWall(fleet);
+      buildCards();
     }
     renderTop();
     const pre = preStart();
-    $("flow").classList.toggle("hidden", !pre);
-    $("surv-card").classList.toggle("hidden", pre);
+    if (lastPre !== pre) { lastPre = pre; setTab(pre ? "setup" : "drone"); }
     ["t-draw", "t-kml"].forEach((id) => $(id).classList.toggle("off", !pre));
     if (!pre && (drawing || draft)) clearDraft();
     const ck = pre ? renderFlow() : null;
-    if (!pre) renderSurvivors();
+    renderSurvivors();
+    updateKin();
     const warns = ((S.mission && S.mission.warnings) || []).map(reasonText).concat(fleet.warnings || [])
       .filter((w, i, a) => a.indexOf(w) === i && !(ck && ck.used.has(w)));
     $("warn-card").classList.toggle("hidden", !warns.length);
@@ -593,6 +788,7 @@
     renderMap();
     render3d();
     renderCards();
+    renderHud();
     (S.events || []).forEach(addEvent);
     renderLog();
     Object.values(tiles).forEach(paintTile);
@@ -619,7 +815,7 @@
     if (e.key === "Escape") {
       if (modalDone) return modalDone(false);
       if (!$("help").classList.contains("hidden")) return help(false);
-      const big = document.querySelector(".tile.big"); if (big) return big.classList.remove("big");
+      if (bigRec) return setBig(null);
       if (drawing) { if (draft && draft.length) finishDrawing(); else clearDraft(); return; }
       if (typing) e.target.blur();
       return;
@@ -645,7 +841,7 @@
         if (k === "0" && view3d) return V3.follow(null);
         if (/^[1-9]$/.test(k) && S) {
           const fd = orderedFleet();
-          if (fd[+k - 1]) { if (view3d) V3.follow(fd[+k - 1].sysid); else focusDrone(fd[+k - 1].sysid); }
+          if (fd[+k - 1]) selectDrone(fd[+k - 1].sysid, true);
         }
     }
   });
