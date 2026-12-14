@@ -34,9 +34,9 @@ flowchart LR
   geotags when telemetry drops and an online cross-check of the delay. The OSD corner is masked
   before YOLO.
 
-**Pixel budget.** At 25 m AGL, the 147° (16:9) FOV is cropped to the central ~100° to avoid edge
-distortion, covering ~60 m on 1280 px ≈ 21 px/m at 720p. A lying adult (~1.7 m) spans ~36 px,
-enough for a small person detector. Flying at 20 m or using 1080p raises this if field tests need it.
+**Pixel budget.** The survey uses the full 147° (16:9) FOV at 30–33 m AGL: ~203 m across 1280 px
+≈ 6.3 px/m at 720p, so a lying adult (~1.7 m) spans ~11 px at the image centre (fewer at the edges).
+That is small for a person detector; use 1080p (~16 px) or the 2×2 tiles of D16, and field-test it.
 
 **Geotag error budget (1σ, single frame, 25 m AGL)**
 

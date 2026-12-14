@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from ..common import geo
 
-HFOV_DEG, VFOV_DEG = 70.0, 55.0   # Walksnail Avatar wide FOV cropped to 16:9 (same as swarm_lab/nadir.py)
+HFOV_DEG, VFOV_DEG = 147.0, 62.22   # Walksnail Avatar Ascent Lite, full 147 deg wide view (same as swarm_lab planner)
 WIDTH, HEIGHT = 1280, 720
 
 

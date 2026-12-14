@@ -11,11 +11,11 @@ flowchart LR
   F[/"Boundary file<br/>KML / .poly / .waypoints"/] --> P["Parse + validate<br/>(Vishwakarma)"]
   P --> G["FC fence 3–4 m inset<br/>+ 8 m planner keep-out"]
   P --> PAD["Pad position<br/>from FC home"]
-  G --> L["Lanes at 30 m swath<br/>(Vishwakarma)"]
+  G --> L["Level-set sweep<br/>(swarm_lab, 147° swath)"]
   L --> S["Split into N sectors<br/>one per searching drone"]
   PAD --> S
   G --> ST["Staging point<br/>field centroid"]
-  S --> A["Altitude layers<br/>scouts 25 m + stagger<br/>deliverers 35–39 m"]
+  S --> A["Altitude layers<br/>scouts 30–33 m (sweep)<br/>deliverers 35–39 m"]
   ST --> A
   A --> W["Per-drone mission<br/>(ardupilot_export)"]
   W --> U["Upload + read back<br/>mission, fence, params"]
@@ -36,9 +36,17 @@ flowchart LR
   - A survivor between the keep-out and the fence is still served. Drop targets are the one
     exception to the keep-out: they may sit up to 1 m inside the FC fence, with the 0.3 m aim offset
     pointing inward.
-- **Swath:** the planned swath is 30 m at 25 m AGL, the centre of the Walksnail Avatar Ascent Lite's 147° view, so every survivor is seen in ≥ 3 frames.
+- **Coverage planner:** Vishwakarma runs the `swarm_lab/sweep.py` level-set sweep (harmonic, MAT,
+  geodesic and lawnmower fronts), keeps every method that covers 100 % of the keep-out polygon at the
+  survey altitude, and flies the one with the shortest longest-drone path. The old parallel lanes
+  (`plan_lawnmower`) are only a fallback: `SANJEEVANI_PLANNER=lawnmower`, or automatic if the sweep raises.
+- **Swath:** the footprint comes from the full 147° × 62.22° view of the Walksnail Avatar Ascent Lite:
+  2·h·tan(73.5°) ≈ 203 m wide at 30 m. On the 10 ha pear field this cuts each scout's path from
+  ~1.9 km of 30 m lanes to ~0.44 km.
 - **Altitude layers:**
-  - Scouts search at 25 m with a 2 m stagger.
+  - Scouts survey at 30–33 m: 30 m + 2 m per drone, capped at 33 m, and raised along the sweep where the
+    planner needs it. This stays below the deliverer layers. No altitude cap was found in the NIDAR
+    rule book; 120 m AGL is the legal limit.
   - Deliverers loiter and transit at 35 / 37 / 39 m and descend only over their target.
   - Each drone transits and RTLs on its own layer (`RTL_ALT` stagger already comes from the
     exporter), so crossing paths cannot collide.
