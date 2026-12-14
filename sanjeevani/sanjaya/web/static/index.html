@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <title>Sanjaya · SANJEEVANI GCS</title>
@@ -9,39 +9,207 @@
 </head>
 <body>
 <header id="top">
-  <div class="brand">SANJAYA <span id="preset"></span></div>
-  <div class="blk"><div class="lbl">Mission clock</div><div id="clock" class="big">--:--</div></div>
-  <div class="blk"><div class="lbl">Phase</div><div id="phase" class="big">-</div></div>
-  <div class="blk grow">
-    <div class="lbl">Progress</div>
-    <div id="progress"></div>
-    <div class="bar"><div id="bar-del"></div></div>
+  <div class="brand">
+    <div class="logo" aria-hidden="true">S</div>
+    <div><div class="name">SANJAYA</div><div id="preset" class="sub">connecting…</div></div>
   </div>
-  <div class="blk"><div class="lbl">Health</div><div id="health"></div></div>
-  <div class="cmds">
-    <button id="b-load" data-cmd="LOAD">LOAD</button>
-    <button id="b-start" data-cmd="START">START</button>
-    <button id="b-recall" data-cmd="RECALL" class="warn">RECALL</button>
-    <button id="b-abort" data-cmd="ABORT" class="danger">ABORT</button>
+
+  <div id="phase-box" class="phase-box" data-phase="OFFLINE" role="status" aria-live="polite">
+    <div class="lbl">Phase</div>
+    <div id="phase" class="phase">CONNECTING</div>
+  </div>
+
+  <ol id="stepper" class="stepper" aria-label="Mission phases">
+    <li data-ph="SETUP">Setup</li><li data-ph="READY">Ready</li><li data-ph="SEARCH">Search</li>
+    <li data-ph="DELIVER">Deliver</li><li data-ph="DONE">Done</li>
+  </ol>
+
+  <div class="clock-box"><div class="lbl">Mission clock</div><div id="clock" class="clock">--:--</div></div>
+
+  <div id="stats" class="stats">
+    <div class="stat"><b id="st-found">0</b><span>found<i id="st-expected"></i></span></div>
+    <div class="stat"><b id="st-conf">0</b><span>confirmed</span></div>
+    <div class="stat good"><b id="st-del">0</b><span>delivered</span></div>
+    <div class="stat"><b id="st-kits">-</b><span>kits left</span></div>
+    <div class="stat"><b id="st-air">0</b><span>airborne</span></div>
+    <div class="stat"><b id="st-cov">-</b><span>sweep</span></div>
+  </div>
+
+  <div class="top-actions">
+    <button id="health" class="chip" type="button" title="Process health">health</button>
+    <button id="b-theme" class="icon-btn" type="button" title="Toggle sunlight theme (T)" aria-label="Toggle theme">&#9728;</button>
+    <button id="b-help" class="icon-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+    <button id="b-recall" class="btn warn" type="button" data-cmd="RECALL" title="Return all drones to launch (R)">RECALL</button>
+    <button id="b-abort" class="btn danger" type="button" data-cmd="ABORT" title="Land every drone in place (Shift+A)">ABORT</button>
   </div>
 </header>
-<div id="warnings"></div>
+
 <main>
-  <section id="map-wrap">
+  <section id="map-wrap" aria-label="Mission map">
     <div id="map"></div>
-    <div id="load-hint" class="hidden">Click the map to add boundary points, then press LOAD again to send.
-      <button id="load-cancel" type="button">cancel</button>
-      <label class="file">import KML <input type="file" id="kml" accept=".kml"></label></div>
+    <div id="view3d" class="view3d hidden" aria-label="3D view"></div>
+    <div class="view-tabs" role="tablist" aria-label="View">
+      <button id="tab-2d" type="button" role="tab" class="on" aria-selected="true" title="2D map (V)">Map</button>
+      <button id="tab-3d" type="button" role="tab" aria-selected="false" title="3D view (V)">3D</button>
+    </div>
+    <div id="tools3d" class="map-tools tools3d hidden" role="toolbar" aria-label="3D tools">
+      <button id="t3-reset" type="button" title="Reset view (F)"><span>&#9974;</span> Reset view</button>
+      <label class="sel">Follow
+        <select id="t3-follow" aria-label="Follow drone"><option value="">none</option></select>
+      </label>
+      <span class="hint3d">drag: orbit · right-drag / Shift-drag: pan · wheel: zoom · 1–9: follow</span>
+    </div>
+    <div class="map-tools" role="toolbar" aria-label="Map tools">
+      <button id="t-draw" type="button" title="Draw search area (D)"><span>&#9998;</span> Draw area</button>
+      <label id="t-kml" class="file-btn" title="Import KML (K)"><span>&#8679;</span> Import KML<input type="file" id="kml" accept=".kml,application/vnd.google-earth.kml+xml"></label>
+      <button id="t-fit" type="button" title="Fit map to mission (F)"><span>&#9974;</span> Fit</button>
+    </div>
+    <div id="draw-hint" class="draw-hint hidden" role="status">
+      <b>Drawing area</b> · click to add points · drag points to adjust · <kbd>Backspace</kbd> undo · <kbd>Enter</kbd> done · <kbd>Esc</kbd> cancel
+      <span id="draw-info"></span>
+    </div>
+    <div class="legend" aria-label="Map legend">
+      <label><input type="checkbox" data-layer="plan" checked> Sweep paths</label>
+      <label><input type="checkbox" data-layer="cov" checked> Coverage</label>
+      <label><input type="checkbox" data-layer="trk" checked> Tracks</label>
+      <div class="keys">
+        <span><i style="background:var(--s-cand)"></i>candidate</span>
+        <span><i style="background:var(--s-conf)"></i>confirmed</span>
+        <span><i style="background:var(--s-asg)"></i>assigned</span>
+        <span><i style="background:var(--s-del)"></i>delivered</span>
+      </div>
+    </div>
+    <div id="offline" class="offline hidden">Sanjaya server not answering — retrying…</div>
   </section>
-  <section id="videos" aria-label="Video wall: every drone feed at once"></section>
+
+  <aside id="rail" aria-label="Mission panel">
+    <!-- SETUP / READY: guided flow -->
+    <section id="flow" class="card">
+      <h2>Mission setup</h2>
+      <ol class="flow">
+        <li id="f-area" class="fstep">
+          <div class="fnum">1</div>
+          <div class="fbody">
+            <div class="ftitle">Search area</div>
+            <div id="area-text" class="fdesc">Draw the boundary on the map or import a KML.</div>
+            <div class="row">
+              <button id="b-draw" class="btn small" type="button">Draw on map</button>
+              <label class="btn small file-btn">Import KML<input type="file" id="kml2" accept=".kml"></label>
+              <button id="b-clear" class="btn small ghost hidden" type="button">Clear</button>
+            </div>
+          </div>
+        </li>
+        <li id="f-count" class="fstep">
+          <div class="fnum">2</div>
+          <div class="fbody">
+            <div class="ftitle">Survivors expected</div>
+            <div class="row count-row">
+              <button id="cnt-minus" class="btn small square" type="button" aria-label="fewer">&minus;</button>
+              <input id="survivors" type="number" min="1" max="99" value="10" inputmode="numeric" aria-label="Survivors expected">
+              <button id="cnt-plus" class="btn small square" type="button" aria-label="more">+</button>
+              <label class="switch" title="Keep searching full coverage even after the expected count is found">
+                <input id="uncertain" type="checkbox"><span class="track"></span> Count uncertain
+              </label>
+            </div>
+            <div id="count-note" class="fdesc"></div>
+          </div>
+        </li>
+        <li id="f-load" class="fstep">
+          <div class="fnum">3</div>
+          <div class="fbody">
+            <div class="ftitle">Load mission</div>
+            <div id="load-text" class="fdesc">Sends the area to Brahma; it plans sectors and uploads them.</div>
+            <button id="b-load" class="btn primary" type="button" data-cmd="LOAD" title="Load (L)">LOAD MISSION</button>
+          </div>
+        </li>
+        <li id="f-start" class="fstep">
+          <div class="fnum">4</div>
+          <div class="fbody">
+            <div class="ftitle">Pre-flight checks</div>
+            <ul id="checklist" class="checklist" aria-live="polite"></ul>
+          </div>
+        </li>
+      </ol>
+      <button id="b-start" class="start" type="button" data-cmd="START" title="Start (S)">
+        <span class="big">START MISSION</span><span id="start-why" class="why"></span>
+      </button>
+    </section>
+
+    <!-- SEARCH / DELIVER / RECALL / DONE: survivors -->
+    <section id="surv-card" class="card hidden">
+      <h2>Survivors <span id="surv-count" class="muted"></span></h2>
+      <div id="surv-list" class="surv-list"></div>
+    </section>
+
+    <section id="warn-card" class="card warn-card hidden">
+      <h2>Warnings</h2>
+      <ul id="warnings"></ul>
+    </section>
+
+    <section class="card video-card">
+      <h2>Live video <span class="muted">click a feed to enlarge</span></h2>
+      <div id="videos" aria-label="Video wall: every drone feed at once"></div>
+    </section>
+  </aside>
 </main>
-<footer>
-  <section id="cards"></section>
-  <section class="panel"><h3>Survivors</h3><table id="surv"><thead><tr><th>#</th><th>lat</th><th>lon</th><th>&sigma; m</th><th>hits</th><th>status</th><th>found</th><th>kit</th></tr></thead><tbody></tbody></table></section>
-  <section class="panel"><h3>Events</h3><div id="log"></div></section>
+
+<footer id="bottom">
+  <section id="cards" aria-label="Drones"></section>
+  <section id="log-panel" aria-label="Event log">
+    <div class="log-head">
+      <h2>Events</h2>
+      <div id="log-filters" class="seg" role="group" aria-label="Filter events">
+        <button type="button" data-lv="ALL" class="on">All <i id="n-all"></i></button>
+        <button type="button" data-lv="INFO">Info <i id="n-info"></i></button>
+        <button type="button" data-lv="WARN">Warn <i id="n-warn"></i></button>
+        <button type="button" data-lv="ERROR">Error <i id="n-err"></i></button>
+      </div>
+      <input id="log-q" type="search" placeholder="Search events  ( / )" aria-label="Search events">
+    </div>
+    <div id="log" tabindex="0"></div>
+    <button id="log-jump" class="jump hidden" type="button">&#8595; new events</button>
+  </section>
 </footer>
-<div id="toast" class="hidden"></div>
+
+<div id="toast" class="toast hidden" role="status" aria-live="assertive"></div>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="m-title">
+  <div class="m-box">
+    <h2 id="m-title"></h2>
+    <div id="m-body"></div>
+    <div class="m-actions">
+      <button id="m-cancel" class="btn ghost" type="button">Cancel <kbd>Esc</kbd></button>
+      <button id="m-ok" class="btn" type="button"></button>
+    </div>
+  </div>
+</div>
+
+<div id="help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="h-title">
+  <div class="m-box">
+    <h2 id="h-title">Keyboard shortcuts</h2>
+    <table class="keys-table">
+      <tr><td><kbd>D</kbd></td><td>Draw search area on the map</td></tr>
+      <tr><td><kbd>K</kbd></td><td>Import KML boundary</td></tr>
+      <tr><td><kbd>Enter</kbd> / <kbd>Backspace</kbd></td><td>Finish drawing / undo last point</td></tr>
+      <tr><td><kbd>L</kbd></td><td>Load mission</td></tr>
+      <tr><td><kbd>S</kbd></td><td>Start mission (asks to confirm)</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Recall all drones (asks to confirm)</td></tr>
+      <tr><td><kbd>Shift</kbd>+<kbd>A</kbd></td><td>Abort: land in place (asks to confirm)</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Fit map to mission / reset 3D view</td></tr>
+      <tr><td><kbd>V</kbd></td><td>Switch between Map and 3D view</td></tr>
+      <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Centre map on drone 1–9 (3D: follow it; <kbd>0</kbd> stops following)</td></tr>
+      <tr><td><kbd>/</kbd></td><td>Search the event log</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Toggle sunlight (light) theme</td></tr>
+      <tr><td><kbd>?</kbd></td><td>This help</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Close dialog / cancel drawing</td></tr>
+    </table>
+    <div class="m-actions"><button id="h-close" class="btn" type="button">Close</button></div>
+  </div>
+</div>
+
 <script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/vendor/three/three.min.js"></script>
+<script src="/static/sanjaya3d.js"></script>
 <script src="/static/sanjaya.js"></script>
 </body>
 </html>

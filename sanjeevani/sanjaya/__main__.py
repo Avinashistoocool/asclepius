@@ -23,6 +23,7 @@ log = logging.getLogger("sanjaya")
 EVENT_KEEP = 200
 VIDEO_STALE_S = 3.0
 DET_KEEP_S = 1.5
+OPTIONAL_MISSION_KEYS = ("not_ready", "survivors_expected", "count_uncertain")
 
 
 class Sanjaya(bus.Worker):
@@ -55,6 +56,9 @@ class Sanjaya(bus.Worker):
             if topic == C.STATE_MISSION:
                 self.cache["mission"] = {k: msg[k] for k in ("phase", "preset", "t_start", "clock_s", "boundary",
                                                              "warnings", "progress")}
+                for k in OPTIONAL_MISSION_KEYS:  # newer Brahma fields; the UI degrades when absent
+                    if k in msg:
+                        self.cache["mission"][k] = msg[k]
             elif topic == C.STATE_DRONES:
                 self.cache["drones"] = msg["drones"]
             elif topic == C.STATE_SURVIVORS:
@@ -62,7 +66,7 @@ class Sanjaya(bus.Worker):
             elif topic == C.STATE_TASKS:
                 self.cache["tasks"] = msg["tasks"]
             elif topic == C.PLAN_MISSIONS:
-                self.cache["plan"] = [{"sysid": m["sysid"], "sector_id": m.get("sector_id"),
+                self.cache["plan"] = [{"sysid": m["sysid"], "sector_id": m.get("sector_id"), "swath_m": m.get("swath_m"),
                                        "path": [[it["lat"], it["lon"]] for it in m.get("items", [])
                                                 if it.get("lat") or it.get("lon")]}
                                       for m in msg["missions"]]
