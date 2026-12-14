@@ -1,212 +1,186 @@
-# Team Asclepius: NIDAR 2026-27 PS1 RescueSwarm
+# Team Asclepius: SANJEEVANI ground station
 
-Team Asclepius's entry for **NIDAR 2026-27 Problem Statement 1 (RescueSwarm)**: a search-and-rescue
-drone swarm. Scout drones search a field, a YOLO detector on the ground station finds and geotags
-survivors, and delivery drones drop survival kits on them.
+**What it is.** Team Asclepius's entry for **NIDAR 2026-27 Problem Statement 1 (RescueSwarm)**: a drone
+swarm for search and rescue. Search drones sweep a field, the ground station's camera AI finds survivors
+and marks them on the map, and delivery drones drop survival kits on them.
 
-The ground software is **SANJEEVANI**. It runs **fully offline on one GCS laptop**: there is no
-companion computer, no ROS, no cloud and no internet at runtime.
+**SANJEEVANI** is the ground station software. It runs **on one Windows laptop, fully offline**: there is no
+internet, no cloud and no companion computer at runtime. You use it through a web page, **Sanjaya**, at
+<http://127.0.0.1:8080>, and you have four buttons: **LOAD, START, RECALL, ABORT**. Everything else is automatic.
 
-## Architecture (v0.4)
+> Developers: architecture, module internals, all launcher options, tests and project status are in
+> [docs/DEVELOPER.md](docs/DEVELOPER.md). The full design is in
+> [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md).
 
-The full design is in [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md): a
-one-page poster, 14 diagrams, key decisions, and the weight and time budgets.
+---
 
-![SANJEEVANI architecture v0.4, one-page overview](docs/architecture/png/00-one-page.png)
+## 1. Install (Windows, once)
 
-Summary:
-- The drones fly plain ArduCopter, each with its own video link. Walksnail HD feeds come in through
-  HDMI capture and analog feeds through analog capture, both as peripherals of the GCS laptop.
-- MAVLink telemetry and commands use the radios on the same laptop.
-- All modules are Python processes on that laptop. They talk over a **ZeroMQ bus bound to
-  `127.0.0.1` only**.
-- The operator has exactly four commands: **LOAD, START, ABORT, RECALL**. Everything else is autonomous.
-
-## SANJEEVANI modules
-
-Software design: [`docs/software/SANJEEVANI.md`](docs/software/SANJEEVANI.md),
-with detail in [modules](docs/software/01-modules.md), [frame-to-drop](docs/software/02-frame-to-drop.md),
-[data model](docs/software/03-data-model.md) and [DB schema](docs/software/04-db-schema.md).
-
-| Module | Role | Package |
-|---|---|---|
-| **Brahma** | Mission orchestrator and the single state store; owns the phase machine (SETUP, READY, SEARCH, DELIVER, RECALL, DONE) | [`sanjeevani/brahma/`](sanjeevani/brahma/) |
-| **Garuda** | Video capture, YOLO detection and geotagging on the capture-card feeds | [`sanjeevani/garuda/`](sanjeevani/garuda/) |
-| **Kala** | Frame-to-pose time sync (calibrated delay, OSD OCR backup) | [`sanjeevani/kala/`](sanjeevani/kala/) |
-| **Dhanvantari** | Task allocation (Hungarian) and the delivery/drop controller | [`sanjeevani/dhanvantari/`](sanjeevani/dhanvantari/) |
-| **Sanjaya** | Operator UI: a web front end and a native desktop front end | [`sanjeevani/sanjaya/`](sanjeevani/sanjaya/) |
-| **Narada** | MAVLink link layer; the only module that touches the radios | [`sanjeevani/narada/`](sanjeevani/narada/) |
-| **Vishnu** | Supervisor: launches and auto-restarts the processes, and runs the drone failsafes | [`sanjeevani/vishnu/`](sanjeevani/vishnu/) |
-| **Smriti** | Logger and replay; the single writer of the SQLite mission database | [`sanjeevani/smriti/`](sanjeevani/smriti/) |
-| **Vishwakarma** | Planner: sectors, search lanes and missions | [`sanjeevani/vishwakarma/`](sanjeevani/vishwakarma/) |
-
-The bus topics, message schemas and the command API live in
-[`sanjeevani/common/`](sanjeevani/common/) ([`CONTRACT.md`](sanjeevani/common/CONTRACT.md)).
-Both Sanjaya front ends and all workers use this contract.
-
-## Fleet presets
-
-The fleet is an adjustable YAML file. The layout, the video wall and the allocation all follow it.
-
-| Preset | File | Drones | Kits |
-|---|---|---|---|
-| **5+3** | [`config/presets/5p3.yaml`](config/presets/5p3.yaml) | 5 scouts (Walksnail HD) + 3 deliverers (analog): 8 video tiles | 10 |
-| **3+2** | [`config/presets/3p2.yaml`](config/presets/3p2.yaml) | 3 hunter-droppers + 2 deliverers, all Walksnail HD: 5 video tiles | 10 |
-
-Each drone sets its `sysid`, `role`, `kits`, `bays` and its video source: `walksnail-hd`, `analog` or `none`.
-
-## Fully offline on one GCS laptop
-
-- **Network:** the ZMQ bus, the web UI and SQLite are on localhost only. A network guard
-  (`sanjeevani/common/netguard.py`) refuses any connection to a non-loopback host.
-- **UI assets and maps:** Leaflet and every JS/CSS asset are vendored. Map tiles come from a
-  pre-downloaded cache of the arena, with a blank-grid fallback.
-- **Model weights** load from the local `weights/` folder.
-- **Python packages** install from a local wheelhouse built ahead of time.
-
-## Sanjaya: two front ends, one contract
-
-| Front end | Where | Notes |
-|---|---|---|
-| **Web UI** | `sanjeevani/sanjaya/web/` | stdlib `http.server` on `127.0.0.1`. Any browser on the laptop can open it. All drone video feeds show at once in a grid: 5 tiles for 3+2, 8 for 5+3, no paging. |
-| **Native desktop** | `sanjeevani/sanjaya/desktop/` on branch `avinashistoocool-sanjaya-desktop-app` | PySide6. Reads frames directly from Garuda's shared-memory ring. |
-
-To run the desktop app with fake data (on its branch):
+You need **Python 3.12 or newer** (<https://www.python.org/downloads/>; tick *Add python.exe to PATH*) and
+**Git with Git LFS**. Open **PowerShell** in the `asclepius` folder and run:
 
 ```powershell
-python -m sanjeevani.sanjaya.desktop --fake --fleet config/presets/3p2.yaml
+git lfs pull                                  # fetches the detector weights
+py -m venv .venv                              # creates a private Python environment in .venv
+.\.venv\Scripts\Activate.ps1                  # turns it on: the prompt now starts with (.venv)
+python -m pip install -r requirements.txt     # installs the packages (needs internet)
 ```
 
-![Sanjaya native desktop app with fake data, 3+2 preset](docs/software/png/sanjaya-desktop.png)
+- If `Activate.ps1` is blocked ("running scripts is disabled"), run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then try again.
+- **No internet on the field laptop?** Build a wheelhouse on a connected machine and install from it.
+  See [Offline install](docs/DEVELOPER.md#fully-offline-on-one-gcs-laptop).
+- Every new PowerShell window needs `.\.venv\Scripts\Activate.ps1` again before running anything below.
 
-After START, both front ends lock every control except **RECALL** and **ABORT**.
+## 2. Quickstart: a simulated mission in 3 commands
 
-## Repository layout
-
-```
-asclepius/
-├── sanjeevani/          SANJEEVANI GCS package
-│   ├── common/          bus contract, bus helpers, fleet loader, shm ring, net guard, geo
-│   ├── brahma/ garuda/ kala/ dhanvantari/ narada/ vishnu/ smriti/ vishwakarma/
-│   └── sanjaya/         operator UI (web/; desktop/ on its own branch)
-├── config/presets/      fleet YAML presets (5p3.yaml, 3p2.yaml)
-├── weights/             model weights (Git LFS)
-├── scripts/             rulecheck.py, install_hooks.py, build_wheelhouse.py
-├── tests/               pytest suite
-├── docs/
-│   ├── architecture/    system architecture v0.4 (Markdown + SVG/PNG)
-│   ├── software/        SANJEEVANI design, DB schema (+ db/0001_init.sql), diagrams
-│   ├── papers/          published PDFs
-│   └── planner/         browser coverage planner (GitHub Pages)
-├── swarm_lab/           coverage planner, ArduPilot mission export, telemetry dashboard
-└── paper/               LaTeX/Markdown sources for the papers
-```
-
-## Quickstart
-
-Requires Windows, Python 3.12+ and Git LFS (for `weights/`). Everything runs offline once installed.
+No drones, radios or cameras needed. Everything is simulated.
 
 ```powershell
-git lfs pull
-python scripts/build_wheelhouse.py      # with internet, ahead of time: wheels -> wheelhouse/ (--ml adds ultralytics)
-python -m pip install --no-index --find-links wheelhouse -r requirements.txt   # offline install on the GCS
-python -m pytest -q tests
-
-# the whole stack on simulated drones (Vishnu starts and supervises every module, Sanjaya last)
+.\.venv\Scripts\Activate.ps1
 python -m sanjeevani --fleet config/presets/3p2.yaml --sim
-# open the web UI at 127.0.0.1:8080, press LOAD, click the area boundary on the map, LOAD again, then START
+start http://127.0.0.1:8080
 ```
 
-Options: `--web-port` (default 8080), `--tiles` (offline XYZ folder or `.mbtiles`, default `data/tiles`;
-without tiles the map shows a grid), `--run-dir` (SQLite DB, journal and logs), `--resume`. With real drones
-drop `--sim`; Narada then opens the radios from the fleet YAML. The web UI also runs on its own:
-`python -m sanjeevani.sanjaya --fleet config/presets/3p2.yaml`.
+Run the third command in a **second** PowerShell window, or just open the address in your browser. The
+first window has to stay open: it **is** the ground station. It prints
+`Sanjaya web UI on 127.0.0.1:8080 (Ctrl+C stops everything)` when it is ready.
 
-Every launch starts a fresh mission in a new `data/runs/<yyyymmdd-hhmmss>` folder (`data/runs/LATEST` names the
-newest), so an old journal is never replayed by accident. `--resume` continues the latest run (or the one given
-with `--run-dir`) after a crash; `--run-dir` on a folder that already holds a mission is refused without
-`--resume`. Vishnu's own restarts of a crashed module always replay the current run.
+Next, follow [Using the GCS](#4-using-the-gcs) below. The fleet file picks the drone line-up:
+`3p2.yaml` (3 search + 2 delivery) or `5p3.yaml` (5 search + 3 delivery).
 
-Ctrl+C or closing the console stops the whole stack: Vishnu holds its modules in a Windows job object, so
-none of them outlive it. If a bus port (5550-5553) or the web port is already taken, the launch stops at once
-and names the PID holding it. A module that keeps crashing is restarted with backoff (1 s up to 30 s); after
-8 fast failures the stack stops. To clear a stack left over from an older version or a killed terminal:
+## 3. Against ArduPilot SITL (simulated autopilots), step by step
 
-```powershell
-python -m sanjeevani stop               # kills the stack on the default ports (only sanjeevani processes)
-python -m sanjeevani stop --all         # every `python -m sanjeevani...` process on this machine
-```
+SITL runs the real ArduCopter flight software on your laptop, so the GCS talks real MAVLink, just like
+with real drones. Video and detections stay simulated. You don't need WSL or Docker.
 
-### Against ArduPilot SITL (Windows, no WSL or Docker)
+1. **Download SITL once** (needs internet). The download goes into `tools\sitl\`:
+   ```powershell
+   python scripts\sitl.py download
+   ```
+2. **Start two simulated copters:**
+   ```powershell
+   python scripts\sitl.py start -n 2
+   ```
+3. **Start the ground station in SITL mode:**
+   ```powershell
+   python -m sanjeevani --fleet config/presets/sitl.yaml --sitl
+   ```
+4. **Open <http://127.0.0.1:8080> and wait about 30 s** for the copters' GPS and EKF to settle.
+5. **LOAD** a boundary near the simulated home (28.5466, 77.1930), then press **START** once it shows READY.
+6. **Check or stop the copters:**
+   ```powershell
+   python scripts\sitl.py status    # lists the copters this script started
+   python scripts\sitl.py stop      # stops them
+   ```
 
-`scripts/sitl.py` runs ArduPilot's prebuilt Windows SITL (the Cygwin ArduCopter build Mission Planner uses).
-It downloads once into `tools/sitl/` (gitignored, needs internet the first time) and then works offline.
-`--sitl` puts the stack on real MAVLink from SITL, with simulated video and detections.
+Optional: Mission Planner or QGroundControl can watch the copters on UDP 14550 and 14560.
 
-```powershell
-python scripts\sitl.py start -n 2       # 2 copters: SYSID 1,2, stack on tcp:127.0.0.1:5762 / 5772
-python -m sanjeevani --fleet config/presets/sitl.yaml --sitl
-# web UI at 127.0.0.1:8080: wait ~30 s for GPS/EKF, LOAD a boundary near home (28.5466, 77.1930), then START
-python scripts\sitl.py status           # running instances; `env` prints the SANJEEVANI_MAVLINK string
-python scripts\sitl.py stop             # stops the copters started by `start`
-python -m sanjeevani stop               # stops the stack if its terminal was killed instead of Ctrl+C
-```
+## 4. Using the GCS
 
-A full mission works: preflight params, mission upload, arm, takeoff, AUTO search, detection, kit drop
-(servo 9/10), RTL and landing. Mission Planner or QGroundControl can watch on UDP 14550 / 14560 (each
-copter's SERIAL0). The stack uses SERIAL1 because this SITL build exits when a TCP client on SERIAL0
-disconnects. Ports 5762/5772 match the Gazebo preset proposed in PR #1. `start` options: `--speedup`, `--home
-lat,lon,alt,hdg`, `--wipe` (reset EEPROM). Not configured in SITL yet: FENCE and BATT failsafes.
-
-The coverage planner works today:
-
-```powershell
-cd swarm_lab
-python -m pip install -r requirements.txt
-python server.py                 # 127.0.0.1:8765 (MAT lab), /compare (planner comparison)
-```
-
-## Rule gate
-
-`scripts/rulecheck.py` checks the repository against the NIDAR rules and the design decisions. For
-example, it fails on any command other than LOAD/START/ABORT/RECALL and on any external URL in
-runtime code.
-
-```powershell
-python scripts/install_hooks.py          # install the pre-commit hook (once per clone)
-python scripts/rulecheck.py              # check the whole tree
-python scripts/rulecheck.py --staged     # what the hook runs; any FAIL blocks the commit
-```
-
-## Papers
-
-| Paper | PDF | Source |
+| Button | What it does | When |
 |---|---|---|
-| Coverage theory: *Chord-Bisecting Trajectories and Arrival-Time Sweeps for Nadir-Camera Drone Swarms* | [`docs/papers/coverage_theory.pdf`](docs/papers/coverage_theory.pdf) | [`paper/coverage_theory.tex`](paper/coverage_theory.tex) |
-| Technical report: software architecture, fleet management, detection, flight interfaces and safety | [`docs/papers/Asclepius_Technical_Report.pdf`](docs/papers/Asclepius_Technical_Report.pdf) | [`paper/Asclepius_Technical_Report.tex`](paper/Asclepius_Technical_Report.tex) |
+| **LOAD** | Sets the search area. Press **LOAD**, click the corners of the area on the map, then press **LOAD** again. You can also use **import KML** to load a boundary drawn in Google Earth. The planner then splits the area into search lanes for each drone. | Before the mission |
+| **START** | Takes off and starts the search. It only works when the status says **READY** (see [section 5](#5-why-does-it-say-not-ready)). | Once, after LOAD |
+| **RECALL** | Brings every drone home (return to launch) and ends the mission. | Any time after START |
+| **ABORT** | Emergency: the fleet lands now. | Any time |
 
-The project site with the interactive planner is <https://avinashistoocool.github.io/asclepius/>.
+After START, every other control is locked. Only **RECALL** and **ABORT** stay active.
 
-## Status
+**Mission flow**
 
-| Area | State |
+1. **Search.** The search drones fly their lanes. Each survivor the camera AI finds appears as a pin on
+   the map and a row in the survivor table.
+2. **Stop condition.** The search ends when **N survivors are confirmed** (default **10**) **or** the
+   whole area has been covered, whichever comes first.
+   - Tick **count uncertain** when you don't trust N. The search then always covers the whole area,
+     whatever N is.
+3. **Delivery.** Search drones **never** stop to deliver during the search. **Delivery drones** take
+   confirmed survivors from the queue, fly out and drop the kits.
+4. **Done.** Every drone returns home. The top bar shows survivors found, kits delivered and kits left.
+
+The screen also has a video wall with every drone's feed, drone cards (battery, mode, link) and an event
+log at the bottom.
+
+## 5. Why does it say NOT READY?
+
+**START** is greyed out until the mission is **READY**. The status panel lists each reason that is still
+blocking. Fix them top to bottom:
+
+| Reason shown | What it means | What to do |
+|---|---|---|
+| no boundary / no mission planned | No search area yet, or the planner hasn't finished | Press LOAD, draw the area, press LOAD again, and wait a few seconds |
+| **telemetry** | No MAVLink heartbeat from that drone | Power the drone and check its radio. In SITL, check that `sitl.py status` lists it. |
+| **battery** below 80 % | Battery too low to start a mission | Swap or charge the pack. START needs at least 80 %. |
+| **GPS** no fix | The drone has no 3D GPS fix or its EKF hasn't settled | Wait outdoors with a clear sky. In SITL, wait about 30 s after start. |
+| **uploads** pending | The mission or parameters haven't reached the drone yet | Wait. If it doesn't clear, check that drone's link, then LOAD again. |
+| **failsafe params** | The drone's failsafe settings don't match what the GCS expects | Wait for the GCS to write them. If it stays, see that drone's `narada`/`vishnu-safety` log. |
+
+## 6. Stopping cleanly
+
+- **Normal stop:** press **Ctrl+C** in the ground-station window, or close that window. All modules stop
+  with it.
+- **The window was killed, or the next launch says the ports are busy:**
+  ```powershell
+  python -m sanjeevani stop          # stops the stack on the default ports (SANJEEVANI processes only)
+  python -m sanjeevani stop --all    # stops every SANJEEVANI process on this laptop
+  ```
+- **SITL copters:** `python scripts\sitl.py stop`.
+
+## 7. Where the logs live
+
+Every launch starts a **fresh mission** in its own folder:
+
+```
+data\runs\<yyyymmdd-hhmmss>\
+    logs\brahma.log, narada.log, garuda.log, sanjaya.log, ...   one log per module
+    sanjeevani.db                                               mission database (detections, drops, telemetry)
+    journal.jsonl                                               mission state journal (used by --resume)
+data\runs\LATEST                                                names the newest run folder
+```
+
+If the ground station crashed mid-mission, add **`--resume`** to the launch command to continue the latest
+run instead of starting fresh, for example
+`python -m sanjeevani --fleet config/presets/3p2.yaml --sim --resume`.
+
+## 8. Troubleshooting
+
+| Problem | Cause | Fix |
+|---|---|---|
+| `SANJEEVANI ports already in use (another stack still running?)` and a list of PIDs | An older ground station is still running | Run `python -m sanjeevani stop`, then launch again. To run a second copy alongside it instead, see below. |
+| **START is greyed out** | The mission isn't READY | Read the NOT READY reasons ([section 5](#5-why-does-it-say-not-ready)). Most often LOAD wasn't finished (press LOAD a second time to close the boundary). |
+| **No telemetry**: drone cards grey, link down | Radio or drone off. In SITL, the copters aren't running or the stack started without `--sitl`. | Check radios and power. Run `python scripts\sitl.py status`, then restart with `--sitl`. See `data\runs\LATEST` → `logs\narada.log`. |
+| **Low battery** (below 80 %) blocks START | Pack not charged | Swap the battery. The threshold is deliberate. |
+| Map is an empty grid | No offline map tiles | That's fine for testing. For the field, put tiles in `data\tiles` (or pass `--tiles`). |
+| Browser can't open `127.0.0.1:8080` | The ground station isn't running, or it's on another port | Check the first window for `Sanjaya web UI on ...` and use the port it prints. |
+| `...already holds a mission ... Pass --resume` | `--run-dir` points at an old run | Add `--resume` to continue it, or drop `--run-dir` for a fresh run |
+| A module keeps restarting, then the stack stops | A real fault in that module | The message names its log in `data\runs\<run>\logs\`. Send that file to the developers. |
+
+**Running a second copy (testing next to a live stack).** Move the internal ports with
+`SANJEEVANI_PORT_BASE` and the web page with `--web-port`:
+
+```powershell
+$env:SANJEEVANI_PORT_BASE = "6650"
+python -m sanjeevani --fleet config/presets/3p2.yaml --sim --web-port 8180     # open http://127.0.0.1:8180
+python -m sanjeevani stop --port-base 6650 --web-port 8180                     # stops only this copy
+```
+
+---
+
+## The modules, in one line each
+
+| Name | Job |
 |---|---|
-| System architecture v0.4 | **Final** (`docs/architecture/`) |
-| SANJEEVANI design and DB schema | **Done** as docs; the SQL migration is `sanjeevani/smriti/migrations/0001_init.sql` |
-| Bus contract (`sanjeevani/common/`) | **Implemented and tested**: topics, schemas, command API, bus helpers, fleet loader, shm frame ring, network guard |
-| Rule gate | **Implemented**, with its own tests |
-| Sanjaya native desktop (PySide6) | **Implemented** on branch `avinashistoocool-sanjaya-desktop-app`, runs with `--fake` data; not merged here yet |
-| Brahma, Narada, Vishnu, Smriti DAO, Garuda/Kala/Dhanvantari/Vishwakarma workers | **Implemented** and run end to end in --sim (3+2: 6/6 simulated survivors delivered, 0 restarts); unit tests for the pure parts |
-| Sanjaya web UI, the `python -m sanjeevani` launcher, wheelhouse script | **Implemented**: web UI with the all-feeds video wall, offline tiles; network-guard tests. Real YOLO on capture cards and real radios are untested |
-| Coverage planner (`swarm_lab/`) and ArduPilot mission export | **Working**, with unit tests; tested against fake MAVLink vehicles |
-| Legacy scripts (`dhanvantari/fleet_manager.py`, `garuda/nidar_yolo.py`) | Moved into the package, not yet integrated |
-| Bench tests: radios, capture cards, frame-to-pose delay calibration, YOLO on real feeds, servo drop | **Pending**: none done on hardware yet |
-| ArduPilot SITL (2 copters, Windows) | **Works**: full mission end to end (`scripts/sitl.py`, `--sitl`) |
-| Flight tests | **Pending** |
+| **Vishnu** | Launcher and supervisor: starts everything, restarts crashed parts, runs the drone failsafes |
+| **Brahma** | Mission brain: phases SETUP → READY → SEARCH → DELIVER → RECALL → DONE |
+| **Narada** | Talks to the drones (MAVLink radios or SITL) |
+| **Garuda** | Camera feeds and the survivor detector |
+| **Kala** | Lines up each video frame with where the drone was at that moment |
+| **Vishwakarma** | Plans the search lanes (sweep planner sized for the 147° camera at 30-33 m) |
+| **Dhanvantari** | Assigns survivors to delivery drones and runs the kit drop |
+| **Sanjaya** | The web control screen on port 8080 |
+| **Smriti** | Records everything to the mission database |
 
-## Citing and license
-
-Citation metadata is in [`CITATION.cff`](CITATION.cff) and [`.zenodo.json`](.zenodo.json).
-
-The code is MIT licensed ([`LICENSE`](LICENSE)). The YOLO-World weights (`weights/yolov8s-worldv2.pt`)
-are Ultralytics models under AGPL-3.0. The MIT license does not cover them.
+More: [developer guide](docs/DEVELOPER.md) · [architecture](docs/architecture/ARCHITECTURE.md) ·
+[software design](docs/software/SANJEEVANI.md) · [Sanjaya web UI](sanjeevani/sanjaya/README.md) ·
+[papers and status](docs/DEVELOPER.md#papers) · [license](LICENSE) (MIT; the YOLO-World weights are AGPL-3.0).
