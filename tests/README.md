@@ -12,6 +12,7 @@ SANJEEVANI unit and integration tests (pytest). Run from the repo root:
 | `test_shmring.py` | Garuda frame ring layout shared with the desktop app |
 | `test_sanjaya_web.py` | web server: local-only Host, X-Sanjaya header, command allowlist, path traversal, offline tiles |
 | `test_offline.py` | network guard blocks non-loopback connects/DNS/URL fetches; no external URL in runtime code |
+| `test_vishnu_lifecycle.py` | fresh run dir per launch, `--resume`, busy-port fail-fast with PID, restart backoff, process-tree kill |
 | `test_rulecheck.py` | the rule-compliance gate |
 
 The full-stack sim mission (`python -m sanjeevani --sim`) is exercised by hand for now; SITL, replay and chaos

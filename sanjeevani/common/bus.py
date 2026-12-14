@@ -69,15 +69,34 @@ class Subscriber:
         self.sock.close(0)
 
 
-def run_proxy(ctx: zmq.Context, stop: threading.Event,
-              xsub_ep: str = C.PUB_ENDPOINT, xpub_ep: str = C.SUB_ENDPOINT) -> None:
-    """XSUB(bind pub side) <-> XPUB(bind sub side). Runs until ``stop`` is set."""
+class PortInUse(RuntimeError):
+    """A loopback port the stack must bind is already taken (usually by a stack left from an earlier run)."""
+
+
+def bind_proxy(ctx: zmq.Context, xsub_ep: str = C.PUB_ENDPOINT,
+               xpub_ep: str = C.SUB_ENDPOINT) -> tuple[zmq.Socket, zmq.Socket]:
+    """Bind both proxy sockets now (in the caller's thread) so a busy port fails loudly, not in a thread."""
     xsub = ctx.socket(zmq.XSUB)
     xpub = ctx.socket(zmq.XPUB)
     for s in (xsub, xpub):
         s.setsockopt(zmq.LINGER, 0)
-    xsub.bind(_loopback(xsub_ep))
-    xpub.bind(_loopback(xpub_ep))
+    try:
+        for s, ep in ((xsub, xsub_ep), (xpub, xpub_ep)):
+            try:
+                s.bind(_loopback(ep))
+            except zmq.ZMQError as exc:
+                if exc.errno == zmq.EADDRINUSE:
+                    raise PortInUse(ep) from exc
+                raise
+    except BaseException:
+        xsub.close(0)
+        xpub.close(0)
+        raise
+    return xsub, xpub
+
+
+def pump_proxy(xsub: zmq.Socket, xpub: zmq.Socket, stop: threading.Event) -> None:
+    """Forward between the bound proxy sockets until ``stop`` is set; closes them on exit."""
     poller = zmq.Poller()
     poller.register(xsub, zmq.POLLIN)
     poller.register(xpub, zmq.POLLIN)
@@ -91,6 +110,12 @@ def run_proxy(ctx: zmq.Context, stop: threading.Event,
     finally:
         xsub.close(0)
         xpub.close(0)
+
+
+def run_proxy(ctx: zmq.Context, stop: threading.Event,
+              xsub_ep: str = C.PUB_ENDPOINT, xpub_ep: str = C.SUB_ENDPOINT) -> None:
+    """XSUB(bind pub side) <-> XPUB(bind sub side). Runs until ``stop`` is set."""
+    pump_proxy(*bind_proxy(ctx, xsub_ep, xpub_ep), stop)
 
 
 def request(ctx: zmq.Context, endpoint: str, payload: dict, timeout_ms: int = 1000) -> dict | None:
@@ -164,10 +189,11 @@ class Worker:
             self.pub.send(C.SYS_HB, proc=self.name, pid=os.getpid())
 
     def run(self) -> None:
-        try:
-            signal.signal(signal.SIGTERM, lambda *_: self.stop.set())
-        except ValueError:
-            pass  # not on the main thread (tests)
+        for sig in ("SIGTERM", "SIGBREAK"):  # SIGBREAK: Vishnu's CTRL_BREAK_EVENT on Windows
+            try:
+                signal.signal(getattr(signal, sig), lambda *_: self.stop.set())
+            except (AttributeError, ValueError):
+                pass  # not on this OS, or not on the main thread (tests)
         self.setup()
         period = 1.0 / self.tick_hz
         next_tick = time.monotonic()

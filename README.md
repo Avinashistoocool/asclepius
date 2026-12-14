@@ -118,9 +118,24 @@ python -m sanjeevani --fleet config/presets/3p2.yaml --sim
 ```
 
 Options: `--web-port` (default 8080), `--tiles` (offline XYZ folder or `.mbtiles`, default `data/tiles`;
-without tiles the map shows a grid), `--run-dir` (SQLite DB and logs, default `data/run`). With real drones
+without tiles the map shows a grid), `--run-dir` (SQLite DB, journal and logs), `--resume`. With real drones
 drop `--sim`; Narada then opens the radios from the fleet YAML. The web UI also runs on its own:
 `python -m sanjeevani.sanjaya --fleet config/presets/3p2.yaml`.
+
+Every launch starts a fresh mission in a new `data/runs/<yyyymmdd-hhmmss>` folder (`data/runs/LATEST` names the
+newest), so an old journal is never replayed by accident. `--resume` continues the latest run (or the one given
+with `--run-dir`) after a crash; `--run-dir` on a folder that already holds a mission is refused without
+`--resume`. Vishnu's own restarts of a crashed module always replay the current run.
+
+Ctrl+C or closing the console stops the whole stack: Vishnu holds its modules in a Windows job object, so
+none of them outlive it. If a bus port (5550-5553) or the web port is already taken, the launch stops at once
+and names the PID holding it. A module that keeps crashing is restarted with backoff (1 s up to 30 s); after
+8 fast failures the stack stops. To clear a stack left over from an older version or a killed terminal:
+
+```powershell
+python -m sanjeevani stop               # kills the stack on the default ports (only sanjeevani processes)
+python -m sanjeevani stop --all         # every `python -m sanjeevani...` process on this machine
+```
 
 ### Against ArduPilot SITL (Windows, no WSL or Docker)
 
@@ -134,6 +149,7 @@ python -m sanjeevani --fleet config/presets/sitl.yaml --sitl
 # web UI at 127.0.0.1:8080: wait ~30 s for GPS/EKF, LOAD a boundary near home (28.5466, 77.1930), then START
 python scripts\sitl.py status           # running instances; `env` prints the SANJEEVANI_MAVLINK string
 python scripts\sitl.py stop             # stops the copters started by `start`
+python -m sanjeevani stop               # stops the stack if its terminal was killed instead of Ctrl+C
 ```
 
 A full mission works: preflight params, mission upload, arm, takeoff, AUTO search, detection, kit drop
