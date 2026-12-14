@@ -32,12 +32,13 @@ class Narada(bus.Worker):
         self.router = bus.Router(self.ctx, C.MAV_ENDPOINT)
         self._t_fast = self._t_slow = 0.0
         self._t_step = time.monotonic()
-        if args.sim:
-            self.link = SimLink(self.fleet)
-        else:
+        real = args.sitl or not args.sim
+        if real:
             from .link import MavLink  # pymavlink only needed with real radios / SITL
             self.link = MavLink(self.fleet)
-        log.info("narada up (%s), %d drones", "sim" if args.sim else "mavlink", len(self.fleet.drones))
+        else:
+            self.link = SimLink(self.fleet)
+        log.info("narada up (%s), %d drones", "mavlink" if real else "sim", len(self.fleet.drones))
 
     def handle(self, req: dict) -> dict:
         C.validate(req)

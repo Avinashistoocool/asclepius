@@ -264,6 +264,6 @@ Dependencies (9 pip packages): `pymavlink`, `pyzmq`, `msgpack`, `pydantic`, `pyy
 
 ## 10. Testing hooks
 
-- **SITL:** N ArduCopter SITL instances from the same fleet YAML. Garuda reads recorded video files (`video.capture: file://...`).
+- **SITL:** N ArduCopter SITL instances from the same fleet YAML. `python scripts\sitl.py start -n 2` runs the prebuilt Windows SITL (no WSL), then `python -m sanjeevani --fleet config/presets/sitl.yaml --sitl` uses real MAVLink with simulated video (see README). Garuda can also read recorded video files (`video.capture: file://...`). Narada inserts a NAV_TAKEOFF as mission item 1 because ArduCopter refuses AUTO on the ground without it.
 - **Replay:** Smriti replays a tlog + MP4 + journal into the bus, for offline regression of Garuda, Kala and Dhanvantari.
 - **Chaos:** kill each worker in turn mid-mission and confirm that Vishnu (root) restarts it with zero operator action (C4).

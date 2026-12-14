@@ -14,6 +14,8 @@ def parser(name: str) -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog=f"python -m sanjeevani.{name}")
     ap.add_argument("--fleet", required=True, help="fleet YAML (config/presets/5p3.yaml or 3p2.yaml)")
     ap.add_argument("--sim", action="store_true", help="simulated drones and video (no radios, no capture cards)")
+    ap.add_argument("--sitl", action="store_true",
+                    help="ArduPilot SITL: Narada uses real MAVLink (SANJEEVANI_MAVLINK), video and detector stay simulated")
     ap.add_argument("--run-dir", default=os.environ.get("SANJEEVANI_RUN_DIR", "data/run"),
                     help="journal, database and logs for this run")
     ap.add_argument("--accept-no-video", action="store_true",
@@ -25,6 +27,8 @@ def parser(name: str) -> argparse.ArgumentParser:
 
 def parse(name: str, argv: list[str] | None = None, ap: argparse.ArgumentParser | None = None) -> argparse.Namespace:
     args = (ap or parser(name)).parse_args(argv)
+    if getattr(args, "sitl", False):
+        args.sim = True   # everything but Narada's link (narada checks args.sitl first)
     netguard.install()
     Path(args.run_dir).mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format=f"%(asctime)s {name:<11} %(levelname)s %(message)s")
@@ -35,7 +39,9 @@ def child_argv(args: argparse.Namespace) -> list[str]:
     """Flags Vishnu root forwards to every child."""
     out = ["--fleet", str(args.fleet), "--run-dir", str(args.run_dir), "--web-port", str(args.web_port),
            "--tiles", str(args.tiles)]
-    if args.sim:
+    if getattr(args, "sitl", False):
+        out.append("--sitl")
+    elif args.sim:
         out.append("--sim")
     if args.accept_no_video:
         out.append("--accept-no-video")

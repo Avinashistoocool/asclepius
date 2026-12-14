@@ -122,6 +122,26 @@ without tiles the map shows a grid), `--run-dir` (SQLite DB and logs, default `d
 drop `--sim`; Narada then opens the radios from the fleet YAML. The web UI also runs on its own:
 `python -m sanjeevani.sanjaya --fleet config/presets/3p2.yaml`.
 
+### Against ArduPilot SITL (Windows, no WSL or Docker)
+
+`scripts/sitl.py` runs ArduPilot's prebuilt Windows SITL (the Cygwin ArduCopter build Mission Planner uses).
+It downloads once into `tools/sitl/` (gitignored, needs internet the first time) and then works offline.
+`--sitl` puts the stack on real MAVLink from SITL, with simulated video and detections.
+
+```powershell
+python scripts\sitl.py start -n 2       # 2 copters: SYSID 1,2, stack on tcp:127.0.0.1:5762 / 5772
+python -m sanjeevani --fleet config/presets/sitl.yaml --sitl
+# web UI at 127.0.0.1:8080: wait ~30 s for GPS/EKF, LOAD a boundary near home (28.5466, 77.1930), then START
+python scripts\sitl.py status           # running instances; `env` prints the SANJEEVANI_MAVLINK string
+python scripts\sitl.py stop             # stops the copters started by `start`
+```
+
+A full mission works: preflight params, mission upload, arm, takeoff, AUTO search, detection, kit drop
+(servo 9/10), RTL and landing. Mission Planner or QGroundControl can watch on UDP 14550 / 14560 (each
+copter's SERIAL0). The stack uses SERIAL1 because this SITL build exits when a TCP client on SERIAL0
+disconnects. Ports 5762/5772 match the Gazebo preset proposed in PR #1. `start` options: `--speedup`, `--home
+lat,lon,alt,hdg`, `--wipe` (reset EEPROM). Not configured in SITL yet: FENCE and BATT failsafes.
+
 The coverage planner works today:
 
 ```powershell
@@ -165,7 +185,8 @@ The project site with the interactive planner is <https://avinashistoocool.githu
 | Coverage planner (`swarm_lab/`) and ArduPilot mission export | **Working**, with unit tests; tested against fake MAVLink vehicles |
 | Legacy scripts (`dhanvantari/fleet_manager.py`, `garuda/nidar_yolo.py`) | Moved into the package, not yet integrated |
 | Bench tests: radios, capture cards, frame-to-pose delay calibration, YOLO on real feeds, servo drop | **Pending**: none done on hardware yet |
-| SITL and flight tests | **Pending** |
+| ArduPilot SITL (2 copters, Windows) | **Works**: full mission end to end (`scripts/sitl.py`, `--sitl`) |
+| Flight tests | **Pending** |
 
 ## Citing and license
 

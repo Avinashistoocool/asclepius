@@ -196,7 +196,10 @@ class MavLink:
     def _upload(self, r: Radio, s: int, items: list[dict]) -> tuple[bool, str]:
         L = mavutil.mavlink
         home = {"cmd": 16, "lat": items[0]["lat"] if items else 0, "lon": items[0]["lon"] if items else 0, "alt_m": 0}
-        full = [home] + list(items)       # seq 0 is home on ArduPilot
+        # ArduCopter refuses AUTO on the ground unless item 1 is NAV_TAKEOFF ("Missing Takeoff Cmd"); Brahma switches
+        # to AUTO right after the GUIDED takeoff ACK, while the copter is still landed.
+        takeoff = [{"cmd": L.MAV_CMD_NAV_TAKEOFF, "lat": 0, "lon": 0, "alt_m": items[0].get("alt_m", 0)}] if items else []
+        full = [home] + takeoff + list(items)       # seq 0 is home on ArduPilot
         n = len(full)
         sent = r.wait(s, {"MISSION_REQUEST", "MISSION_REQUEST_INT", "MISSION_ACK"},
                       lambda: r.conn.mav.mission_count_send(s, 1, n, 0))

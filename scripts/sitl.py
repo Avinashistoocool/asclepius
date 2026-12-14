@@ -1,0 +1,188 @@
+"""ArduCopter SITL on Windows without WSL or Docker.
+
+Uses ArduPilot's prebuilt Cygwin SITL (the build Mission Planner's "Simulation" tab runs), cached in the
+gitignored ``tools/sitl/`` folder. Standard library only.
+
+    python scripts/sitl.py start -n 2      # downloads once, starts 2 copters, prints SANJEEVANI_MAVLINK
+    python scripts/sitl.py status
+    python scripts/sitl.py stop            # kills only the PIDs this script started
+
+Instance ``i`` gets ``-I i``, ``SYSID_THISMAV = i+1`` and a home 5 m north of the previous one, at the same field
+origin as the ``--sim`` drones (sanjeevani/narada/sim.py). SANJEEVANI connects to SERIAL1 on tcp:127.0.0.1:5762+10*i
+(the same ports as config/presets/gazebo.yaml). SERIAL0 streams to udp:127.0.0.1:14550+10*i for Mission Planner or
+QGroundControl: this build exits when a SERIAL0 TCP client disconnects, so SERIAL0 must not be the stack's link.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE = ROOT / "tools" / "sitl"
+BIN = CACHE / "bin"
+RUN = CACHE / "run"
+PIDS = CACHE / "pids.json"
+SITL_URL = "https://firmware.ardupilot.org/Tools/MissionPlanner/sitl/{channel}/"  # rulecheck: allow OFFLINE dev-time download, cached in tools/sitl
+PARM_URL = "https://raw.githubusercontent.com/ArduPilot/ardupilot/master/Tools/autotest/default_params/copter.parm"  # rulecheck: allow OFFLINE dev-time download, cached
+FILES = ["ArduCopter.elf", "cygatomic-1.dll", "cyggcc_s-1.dll", "cyggcc_s-seh-1.dll", "cyggomp-1.dll",
+         "cygiconv-2.dll", "cygintl-8.dll", "cygquadmath-0.dll", "cygssp-0.dll", "cygstdc++-6.dll",
+         "cygwin1.dll", "git.txt"]
+HOME = (28.5466, 77.1930, 216.0, 0.0)   # lat, lon, AMSL m, heading (same origin as the --sim drones)
+# Per-instance overrides on top of ArduPilot's copter.parm (the SITL defaults ArduPilot's autotest uses).
+SITL_PARAMS = {
+    "SERVO9_FUNCTION": 0,    # bay servos driven by DO_SET_SERVO (sanjeevani Dhanvantari drop)
+    "SERVO10_FUNCTION": 0,
+    "RTL_ALT": 1500,
+}
+
+
+def _get(url: str, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
+        shutil.copyfileobj(r, f)
+    tmp.replace(dest)
+
+
+def download(channel: str = "CopterStable", force: bool = False) -> Path:
+    exe = BIN / "ArduCopter.exe"
+    if exe.exists() and (BIN / "copter.parm").exists() and not force:
+        return exe
+    base = SITL_URL.format(channel=channel)
+    for name in FILES:
+        print(f"  {base}{name}")
+        _get(base + urllib.parse.quote(name), BIN / name)
+    _get(PARM_URL, BIN / "copter.parm")
+    shutil.copyfile(BIN / "ArduCopter.elf", exe)   # a Windows PE despite the name; needs .exe to launch
+    print(f"cached in {BIN}")
+    return exe
+
+
+def port(i: int) -> int:
+    return 5762 + 10 * i
+
+
+def endpoints(n: int) -> str:
+    return ",".join(f"r{i + 1}=tcp:127.0.0.1:{port(i)}" for i in range(n))
+
+
+def _load_pids() -> list[dict]:
+    try:
+        return json.loads(PIDS.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def _alive(pid: int) -> bool:
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _spawn(cmd: list[str], wd: Path, log) -> subprocess.Popen:
+    """Start one copter detached, so it outlives the shell (and any job object) that ran ``start``."""
+    kw = dict(cwd=wd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    if os.name != "nt":
+        return subprocess.Popen(cmd, start_new_session=True, **kw)
+    base = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+    try:
+        return subprocess.Popen(cmd, creationflags=base | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kw)
+    except OSError:  # the job forbids breakaway: start without it
+        return subprocess.Popen(cmd, creationflags=base, **kw)
+
+
+def start(n: int, speedup: float, wipe: bool, home: tuple[float, ...]) -> None:
+    running = [p for p in _load_pids() if _alive(p["pid"])]
+    if running:
+        sys.exit(f"SITL already running (PIDs {[p['pid'] for p in running]}); run 'stop' first")
+    exe = download()
+    procs = []
+    for i in range(n):
+        wd = RUN / f"i{i}"
+        wd.mkdir(parents=True, exist_ok=True)
+        parm = wd / "sanjeevani.parm"
+        parm.write_text("".join(f"{k} {v}\n" for k, v in {**SITL_PARAMS, "SYSID_THISMAV": i + 1}.items()))
+        lat = home[0] + i * 5e-5
+        cmd = [str(exe), "-M", "quad", "-I", str(i), "--sysid", str(i + 1), "-s", f"{speedup:g}",
+               "--home", f"{lat:.7f},{home[1]:.7f},{home[2]:g},{home[3]:g}",
+               "--defaults", f"{BIN / 'copter.parm'},{parm}", "--serial0", f"udpclient:127.0.0.1:{14550 + 10 * i}"]
+        if wipe:
+            cmd.append("-w")
+        log = open(wd / "sitl.log", "w")
+        p = _spawn(cmd, wd, log)
+        procs.append({"pid": p.pid, "instance": i, "sysid": i + 1, "port": port(i)})
+        print(f"  copter {i + 1}: PID {p.pid}  tcp:127.0.0.1:{port(i)}  log {wd / 'sitl.log'}")
+    PIDS.write_text(json.dumps(procs, indent=1))
+    time.sleep(1.0)
+    dead = [p for p in procs if not _alive(p["pid"])]
+    if dead:
+        sys.exit(f"SITL instance(s) exited at once: {dead}; see the sitl.log files")
+    mav = endpoints(n)
+    print("\nSANJEEVANI_MAVLINK=" + mav)
+    print(f'PowerShell:  $env:SANJEEVANI_MAVLINK = "{mav}"')
+    print("Then:        python -m sanjeevani --fleet config/presets/sitl.yaml --sitl")
+
+
+def stop() -> None:
+    for p in _load_pids():
+        if _alive(p["pid"]):
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(p["pid"]), "/T", "/F"], capture_output=True)
+            else:
+                os.kill(p["pid"], signal.SIGTERM)
+            print(f"stopped PID {p['pid']} (copter {p['sysid']})")
+    PIDS.unlink(missing_ok=True)
+
+
+def status() -> None:
+    procs = _load_pids()
+    if not procs:
+        print("no SITL started by this script")
+    for p in procs:
+        print(f"copter {p['sysid']}: PID {p['pid']} tcp:127.0.0.1:{p['port']} "
+              f"{'running' if _alive(p['pid']) else 'exited'}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="python scripts/sitl.py", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("download", help="fetch and cache the SITL binaries")
+    d.add_argument("--channel", default="CopterStable", help="CopterStable (default), Beta or '' for latest")
+    d.add_argument("--force", action="store_true")
+    s = sub.add_parser("start", help="start N copters")
+    s.add_argument("-n", type=int, default=2)
+    s.add_argument("--speedup", type=float, default=1.0)
+    s.add_argument("--wipe", action="store_true", help="wipe each instance's saved parameters (eeprom.bin)")
+    s.add_argument("--home", default=",".join(f"{v:g}" for v in HOME), help="lat,lon,alt,heading of copter 1")
+    sub.add_parser("stop", help="stop the copters this script started")
+    sub.add_parser("status")
+    sub.add_parser("env", help="print the SANJEEVANI_MAVLINK value").add_argument("-n", type=int, default=2)
+    a = ap.parse_args(argv)
+    if a.cmd == "download":
+        download(a.channel.replace("''", ""), a.force)
+    elif a.cmd == "start":
+        start(a.n, a.speedup, a.wipe, tuple(float(v) for v in a.home.split(",")))
+    elif a.cmd == "stop":
+        stop()
+    elif a.cmd == "status":
+        status()
+    else:
+        print(endpoints(a.n))
+
+
+if __name__ == "__main__":
+    main()
