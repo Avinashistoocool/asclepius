@@ -144,10 +144,19 @@ class Fleet(BaseModel):
         return self.model_dump(mode="json", exclude={"warnings", "source_sha256"})
 
 
+class ConfigError(Exception):
+    """The fleet YAML is missing or invalid: no restart can fix it, the operator must edit the file."""
+
+
 def load_fleet(path: str | Path) -> Fleet:
-    raw = Path(path).read_bytes()
-    data = yaml.safe_load(raw)
-    fleet = Fleet.model_validate(data)
+    try:
+        raw = Path(path).read_bytes()
+        data = yaml.safe_load(raw)
+        fleet = Fleet.model_validate(data)
+    except OSError as exc:
+        raise ConfigError(f"cannot read fleet file {path}: {exc}") from exc
+    except (yaml.YAMLError, ValueError) as exc:  # pydantic ValidationError is a ValueError
+        raise ConfigError(f"fleet file {path} is invalid: {exc}") from exc
     fleet.source_sha256 = hashlib.sha256(raw).hexdigest()
     for name in fleet.no_video:
         fleet.warnings.append(f"Rule 8.14 COMPLIANCE WARNING: {name} has video.type none")

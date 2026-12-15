@@ -1,4 +1,5 @@
 """Cross-platform radio ports: plain, per-OS map, USB serial auto-detect, macOS tty -> cu."""
+import time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -51,3 +52,36 @@ def test_presets_resolve_on_every_os(monkeypatch, plat, want):
         assert eps["r1"][0] == want
         assert all(dev for dev, _b in eps.values())
         assert sp.per_os(load_fleet(preset).drones[0].video.capture) is not None
+
+
+# --- missing hardware must never crash-loop the stack ------------------------------------------------------------
+
+def test_present_checks_device_node_and_comports(tmp_path):
+    assert sp.present("tcp:127.0.0.1:5760", "darwin")
+    assert not sp.present("", "darwin")
+    assert not sp.present(str(tmp_path / "cu.usbserial-R1"), "darwin")
+    (tmp_path / "cu.usbserial-R1").write_text("")
+    assert sp.present(str(tmp_path / "cu.usbserial-R1"), "darwin")
+    ports = [NS(device="COM7", serial_number="X")]
+    assert sp.present("COM7", "windows", ports) and sp.present("\\\\.\\com7", "windows", ports)
+    assert not sp.present("COM9", "windows", ports)
+
+
+def test_resolve_quiet_with_usb_serial_not_plugged():
+    assert sp.resolve("auto", usb_serial="ABC", platform="darwin", ports=[], quiet=True) == ""
+
+
+def test_missing_radio_keeps_retrying_and_reports_not_found(monkeypatch):
+    monkeypatch.setattr(link, "RECONNECT_S", 0.05)
+    r = link.Radio("r1", "/dev/cu.usbserial-NOPE-sanjeevani", 57600, {1})
+    try:
+        deadline = time.monotonic() + 2.0
+        while r.status != "not_found" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert r.status == "not_found"
+        time.sleep(0.2)
+        assert r.thread.is_alive() and not r.up.is_set()
+        assert r.link_problem(1) == "radio r1 not found"
+    finally:
+        r.stop.set()
+        r.thread.join(1.0)

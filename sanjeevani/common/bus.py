@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import signal
+import sys
 import threading
 import time
 from typing import Any, Callable, Iterable
@@ -15,6 +16,7 @@ import zmq
 
 from . import contract as C
 from . import proc
+from .config import ConfigError
 
 HB_PERIOD_S = 0.2
 
@@ -195,7 +197,14 @@ class Worker:
                 signal.signal(getattr(signal, sig), lambda *_: self.stop.set())
             except (AttributeError, ValueError):
                 pass  # not on this OS, or not on the main thread (tests)
-        self.setup()
+        try:
+            self.setup()
+        except ConfigError as exc:
+            print(f"CONFIG ERROR: {exc}", file=sys.stderr, flush=True)
+            self.pub.close()
+            if self.sub:
+                self.sub.close()
+            raise SystemExit(C.EXIT_CONFIG) from None   # Vishnu stops the stack: a restart would only fail again
         period = 1.0 / self.tick_hz
         next_tick = time.monotonic()
         next_orphan_check = 0.0

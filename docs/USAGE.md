@@ -121,6 +121,11 @@ before flying real hardware.
 
 Optional: Mission Planner / QGroundControl can watch copter *i* on UDP `14550 + 10*i`.
 
+**Gazebo (or any other simulator).** Launch with `config/presets/sitl.yaml` or `sitl-5p3.yaml` and point the
+radios at the simulator's MAVLink ports with `SANJEEVANI_MAVLINK` (e.g. `tcp:127.0.0.1:5760` for ArduPilot's
+Gazebo plugin + `sim_vehicle.py`). Do **not** use `5p3.yaml` for simulation: it names real USB radios and
+capture cards, so with nothing plugged in every radio shows *not found* and every video tile *NO SIGNAL*.
+
 ---
 
 ## 4. Real hardware bring-up
@@ -286,6 +291,9 @@ Logs and the mission database stay in `data\runs\<time>\` (`data\runs\LATEST` na
 | Map is a plain grid | No cached tiles for this area | Run `fetch_tiles.py` online ([section 2](#2-before-you-go-to-the-field-fetch-map-tiles)), reload |
 | Map blurry when zoomed in | Past cached zoom (overzoom) | Normal; fetch with a higher `--zmax` if needed |
 | `already holds a mission ... Pass --resume` | `--run-dir` points at an old run | Add `--resume`, or drop `--run-dir` |
+| `radio rN not found` in the log, drone card grey | Radio unplugged or wrong port in the preset (normal on a bench with no hardware: the stack keeps running and retries every second) | Plug the radio in; macOS: `ls /dev/cu.*`, or set `usb_serial` in the preset |
+| Video tile says NO SIGNAL / *capture card not found* | Capture card unplugged or wrong `capture` index | Plug it in; Garuda retries every 2 s |
+| Launch stops at once with `CONFIG ERROR` | The fleet YAML is invalid or missing | Fix the file/line named in the message, then relaunch |
 | A module keeps restarting, then the stack stops | Real fault in that module | Send `data\runs\<run>\logs\<module>.log` to the developers |
 | `pip install` fails offline | Wheelhouse missing / wrong Python version or OS | Rebuild with `build_wheelhouse.py` on the same Python version, or `--target` the laptop's OS/CPU |
 | macOS: `/dev/cu.*` has no radio | Driver not loaded or not approved | See [macOS radios](#radios-and-drivers) |

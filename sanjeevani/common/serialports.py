@@ -14,6 +14,7 @@ is the right one, so tty names are rewritten to cu.
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from typing import Any, Iterable
 
@@ -66,17 +67,42 @@ def find_by_serial(usb_serial: str, platform: str | None = None, ports: Iterable
 
 
 def resolve(port: Any, usb_serial: str | None = None, platform: str | None = None,
-            ports: Iterable[Any] | None = None) -> str:
-    """The device to open for one radio on this OS ('' when nothing fits: the radio then keeps retrying)."""
+            ports: Iterable[Any] | None = None, quiet: bool = False) -> str:
+    """The device to open for one radio on this OS ('' when nothing fits: the radio then keeps retrying).
+
+    ``quiet`` skips the warnings: a radio's retry loop calls this every second until it is plugged in.
+    """
     if usb_serial:
         found = find_by_serial(usb_serial, platform, ports)
         if found:
             return found
     dev = per_os(port, platform)
     if dev in (None, "", "auto"):
-        if usb_serial:
+        if quiet:
+            pass
+        elif usb_serial:
             log.warning("radio with USB serial %s is not plugged in", usb_serial)
         else:
             log.warning("radio port %r has no entry for %s", port, os_key(platform))
         return ""
     return cu_name(str(dev), platform)
+
+NET_PREFIXES = ("tcp:", "tcpin:", "udp:", "udpin:", "udpout:", "udpbcast:")
+FIX_HINT = ("plug the radio in, or fix its port / usb_serial in the fleet YAML "
+            "(macOS: ls /dev/cu.* ; any OS: python -m serial.tools.list_ports -v)")
+
+
+def present(dev: str, platform: str | None = None, ports: Iterable[Any] | None = None) -> bool:
+    """True when serial device ``dev`` exists now. Checked before opening: opening a missing port can block.
+
+    Network endpoints always count as present. POSIX checks the device node; Windows asks the port list.
+    """
+    if not dev:
+        return False
+    if dev.startswith(NET_PREFIXES):
+        return True
+    if os_key(platform) == "windows":
+        names = {str(getattr(p, "device", "")).upper() for p in (_comports() if ports is None else ports)}
+        name = dev.upper()
+        return (name[4:] if name.startswith("\\\\.\\") else name) in names
+    return os.path.exists(dev)

@@ -46,6 +46,9 @@ jobs:
       - name: Smoke test (--sim stack, API, web UI, stop, no leftovers)
         run: python scripts/smoke_sim.py
 
+      - name: No-hardware smoke (5p3 without --sim, no radios / capture cards, 20 s, 0 restarts)
+        run: python scripts/smoke_sim.py --no-hardware --duration 20 --port-base 17950 --web-port 18980
+
       - name: Headless Chromium
         run: python -m playwright install --with-deps chromium
 

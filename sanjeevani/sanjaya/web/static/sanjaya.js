@@ -380,7 +380,7 @@
   function makeTile(d) {
     const t = document.createElement("div");
     t.className = "tile dead"; t.title = d.name + ": click to enlarge";
-    t.innerHTML = '<img alt=""><canvas></canvas><div class="novideo">NO VIDEO<small></small></div><span class="live">LIVE</span>' +
+    t.innerHTML = '<img alt=""><canvas></canvas><div class="novideo">NO SIGNAL<small></small></div><span class="live">LIVE</span>' +
       '<div class="cap"><span><b style="color:' + colorOf[d.sysid] + '">' + esc(d.name) + '</b><span class="role">' + esc(d.role) +
       '</span></span><span class="stats">-- fps · -- ms</span></div>';
     t.onclick = (e) => { e.stopPropagation(); setBig(tiles[d.sysid]); };
@@ -413,7 +413,7 @@
     const live = r.d.video_type !== "none" && v && v.ok && r.gotFrame;
     r.el.classList.toggle("dead", !live);
     r.el.classList.toggle("slow", !!live && lat != null && lat > SLOW_MS);
-    if (!live && r.d.video_type !== "none") r.why.textContent = !v ? "no report from Garuda" : (!v.ok ? "link lost / capture missing" : "no frames yet");
+    if (!live && r.d.video_type !== "none") r.why.textContent = !v ? "no report from Garuda" : (!v.ok ? (v.age_s == null ? "capture card not found" : "video link lost") : "no frames yet");
     r.stats.textContent = (live ? fix(v.fps, 1) : "0") + " fps · " + (live && lat != null ? fix(lat, 0) : "--") + " ms";
     const cv = r.cv, w = cv.clientWidth, h = cv.clientHeight;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
@@ -735,7 +735,7 @@
     const r = tiles[sel], cv = $("hud-cam"), msg = $("hud-cam-msg");
     const live = r && !r.el.classList.contains("dead") && r.img.naturalWidth;
     msg.classList.toggle("hidden", !!live);
-    if (r && r.d.video_type === "none") msg.textContent = "NO CAMERA"; else msg.textContent = "NO VIDEO";
+    if (r && r.d.video_type === "none") msg.textContent = "NO CAMERA"; else msg.textContent = "NO SIGNAL";
     $("hud-cam-cap").textContent = r ? r.stats.textContent : "";
     if (!live) return;
     const g = cv.getContext("2d"), W = cv.width, H = cv.height;

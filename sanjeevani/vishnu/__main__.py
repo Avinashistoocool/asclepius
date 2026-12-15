@@ -32,6 +32,7 @@ import zmq
 
 from ..common import bus, cli, proc
 from ..common import contract as C
+from ..common.config import ConfigError, load_fleet
 
 log = logging.getLogger("vishnu")
 HB_TIMEOUT_S = 1.0
@@ -135,11 +136,29 @@ class Supervisor:
         self.stop.set()
 
     def on_exit(self, c: Child) -> None:
-        if c.popen.returncode == C.EXIT_NO_SITL:
-            self.give_up(c, "SITL not running / SANJEEVANI_MAVLINK not set: run "
-                            "python scripts/sitl.py start, then launch again")
+        if c.popen.returncode == C.EXIT_CONFIG:
+            reason = self.config_error(c)
+            if reason:
+                self.give_up(c, f"{reason}\nFix the fleet YAML (radio ports: ls /dev/cu.* on macOS, "
+                                f"or set usb_serial so the radio is found on any OS), then launch again")
+            else:
+                self.give_up(c, "SITL not running / SANJEEVANI_MAVLINK not set: run "
+                                "python scripts/sitl.py start, then launch again")
         else:
             self.schedule_restart(c, f"exit code {c.popen.returncode}")
+
+    @staticmethod
+    def config_error(c: Child) -> str:
+        """The ``CONFIG ERROR: ...`` line a child printed before exiting 78, or ``""``."""
+        try:
+            with open(c.log_path, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - 8192))
+                tail = fh.read().decode("utf-8", "replace")
+        except OSError:
+            return ""
+        i = tail.rfind("CONFIG ERROR:")
+        return tail[i:].strip() if i >= 0 else ""
 
     def restart(self, c: Child) -> None:
         c.restarts += 1
@@ -289,6 +308,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = cli.parser("vishnu")
     ap.add_argument("--only", default="", help="comma list of modules to run (default: all), e.g. brahma,narada")
     args = cli.parse("vishnu", argv, ap)
+    try:
+        load_fleet(args.fleet)   # a bad YAML would make every module fail: say why once, start nothing
+    except ConfigError as exc:
+        log.error("CONFIG ERROR: %s\nFix the fleet YAML (radio ports: ls /dev/cu.* on macOS, or set usb_serial "
+                  "so the radio is found on any OS), then launch again", exc)
+        return C.EXIT_CONFIG
     cli.mark_latest(Path(args.run_dir))
     proc.kill_on_exit()  # Windows: closing the console or killing Vishnu takes every child with it
     mods = tuple(m for m in STARTUP_ORDER if not args.only or m in args.only.split(","))

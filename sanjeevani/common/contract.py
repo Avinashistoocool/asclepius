@@ -72,6 +72,7 @@ SEARCH_ARGS = ("survivors_expected", "count_uncertain")
 
 # mav.cmd senders and their priority (lower wins). Nothing else may command a drone.
 EXIT_NO_SITL = 78   # Narada --sitl found no SITL to talk to: Vishnu stops the stack instead of restarting it
+EXIT_CONFIG = 78    # same code (EX_CONFIG): the fleet YAML is unreadable/invalid; the child prints why on stderr
 MAV_CMD_PRIORITY = {"vishnu": 0, "brahma": 1, "dhanvantari": 2}
 MAV_CMD_KINDS = ("SET_MODE", "ARM", "TAKEOFF", "MISSION_UPLOAD", "MISSION_SET_CURRENT", "GOTO",
                  "POSITION_TARGET", "SERVO", "PARAM_SET", "RTL", "LAND")

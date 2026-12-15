@@ -128,19 +128,28 @@ class Garuda(bus.Worker):
                 nxt = time.monotonic()
 
     def _real_grab(self, cam: Camera) -> None:
+        import os
+        os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")  # macOS: no camera-permission prompt per retry
         import cv2
         src = serialports.per_os(cam.video.capture)
         if src is None:
             log.warning("%s: video.capture has no entry for %s; no video", cam.name, serialports.os_key())
             return
         backend = {"windows": cv2.CAP_DSHOW, "darwin": cv2.CAP_AVFOUNDATION}.get(serialports.os_key(), cv2.CAP_ANY)
+        warned = False
         while not self.stop.is_set():
             dev = int(src) if isinstance(src, int) or str(src).isdigit() else str(src)
             cap = cv2.VideoCapture(dev, backend) if isinstance(dev, int) else cv2.VideoCapture(dev)
             if not cap.isOpened():
-                log.warning("%s: cannot open capture %r; retrying", cam.name, src)
+                if not warned:  # a missing capture card is normal on a bench: say it once, keep retrying
+                    log.warning("%s: no signal, capture %r not found (plug in the capture card); "
+                                "retrying every 2 s", cam.name, src)
+                    warned = True
                 self.stop.wait(2.0)
                 continue
+            if warned:
+                log.info("%s: capture %r found", cam.name, src)
+                warned = False
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, camera.WIDTH)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, camera.HEIGHT)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)

@@ -1,4 +1,4 @@
-﻿"""Vishnu launcher lifecycle: fresh run per launch, --resume, busy ports fail fast, restart backoff, tree kill."""
+"""Vishnu launcher lifecycle: fresh run per launch, --resume, busy ports fail fast, restart backoff, tree kill."""
 import argparse
 import os
 import socket
@@ -126,3 +126,48 @@ def test_kill_tree_takes_grandchildren():
     while proc.alive(grandchild) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not proc.alive(grandchild)
+
+
+def test_config_error_stops_the_stack_with_the_reason(tmp_path, monkeypatch):
+    monkeypatch.setenv("SANJEEVANI_RUN_TOKEN", "t")
+    sup = vishnu.Supervisor(argparse.Namespace(run_dir=str(tmp_path), web_port=0), ("brahma",))
+    sup.pub = type("P", (), {"send": lambda self, *a, **k: None})()
+    c = sup.children["brahma"]
+    c.log_path = str(tmp_path / "brahma.log")
+    with open(c.log_path, "w") as fh:
+        fh.write("noise\nCONFIG ERROR: fleet file x.yaml is invalid: radio r9 unknown\n")
+    c.popen = subprocess.Popen([sys.executable, "-c", f"raise SystemExit({C.EXIT_CONFIG})"])
+    c.popen.wait(10)
+    sup.on_exit(c)
+    assert sup.stop.is_set() and c.next_restart is None and c.restarts == 0
+    assert "radio r9 unknown" in sup.failed and "/dev/cu." in sup.failed and "usb_serial" in sup.failed
+
+
+def test_worker_with_bad_fleet_exits_78_instead_of_crash_looping(tmp_path):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("preset: x\ndrones: [{name: A}]\n")
+
+    class W(bus.Worker):
+        name = "w"
+
+        def setup(self):
+            from sanjeevani.common.config import load_fleet
+            load_fleet(bad)
+
+    with pytest.raises(SystemExit) as e:
+        W().run()
+    assert e.value.code == C.EXIT_CONFIG
+
+
+def test_launcher_refuses_a_bad_fleet_before_starting_anything(tmp_path, data):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("preset: x\ndrones: [{name: A}]\n")
+    assert vishnu.main(["--fleet", str(bad), "--run-dir", str(tmp_path / "run")]) == C.EXIT_CONFIG
+    assert not (tmp_path / "run" / "logs").exists()
+
+
+@pytest.mark.skipif(proc.IS_WIN, reason="POSIX orphan check")
+def test_parent_gone_ignores_an_interpreter_shim(monkeypatch):
+    monkeypatch.setenv(proc.SUPERVISOR_ENV, str(os.getpid()))   # supervisor alive, but not our direct parent
+    monkeypatch.setattr(os, "getppid", lambda: 1)
+    assert not proc.parent_gone()

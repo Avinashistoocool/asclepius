@@ -75,6 +75,10 @@ def sitl_problem(fleet, timeout_s: float = 1.0) -> str | None:
     return None
 
 
+class RadioMissing(OSError):
+    """The radio's serial device does not exist (unplugged, or the wrong port in the fleet YAML)."""
+
+
 class Radio:
     """One telemetry radio (one USB port or one SITL socket) with its own rx thread.
 
@@ -87,6 +91,7 @@ class Radio:
         self._resolve = resolve                # re-finds a usb_serial radio on each attempt (plugged in late)
         self._connect = connect or self._open
         self.conn = None
+        self.status = "connecting"            # connecting | not_found | up (shown per radio in the GCS)
         self.up = threading.Event()
         self.lock = threading.Lock()
         self.tx = threading.Lock()             # pymavlink's sender is not thread safe (rx thread sends heartbeats)
@@ -103,7 +108,9 @@ class Radio:
         if self._resolve is not None:
             self.device = self._resolve() or self.device
         if not self.device:
-            raise OSError("no serial port found for this radio")
+            raise RadioMissing("no serial port for this radio on this OS")
+        if not serialports.present(self.device):
+            raise RadioMissing(f"{self.device} not found")
         return mavutil.mavlink_connection(self.device, baud=self.baud, source_system=GCS_SYSID,
                                           source_component=190, autoreconnect=True, retries=0)
 
@@ -114,9 +121,15 @@ class Radio:
                 try:
                     conn = self._connect()
                 except Exception as exc:  # noqa: BLE001 - absent COM port, refused socket, driver error
+                    missing = isinstance(exc, RadioMissing)
+                    self.status = "not_found" if missing else "connecting"
                     if not warned:
-                        log.warning("radio %s (%s) not connected: %s; retrying every %.0f s", self.rid, self.device,
-                                    exc, RECONNECT_S)
+                        if missing:
+                            log.warning("radio %s not found (%s): %s; retrying every %.0f s", self.rid, exc,
+                                        serialports.FIX_HINT, RECONNECT_S)
+                        else:
+                            log.warning("radio %s (%s) not connected: %s; retrying every %.0f s", self.rid,
+                                        self.device, exc, RECONNECT_S)
                         warned = True
                     self.stop.wait(RECONNECT_S)
                     continue
@@ -124,6 +137,7 @@ class Radio:
                     self.conn = conn
                 self.rates_set.clear()      # re-request stream rates after any reconnect
                 self.up.set()
+                self.status = "up"
                 warned = False
                 log.info("radio %s connected (%s)", self.rid, self.device)
             try:
@@ -134,6 +148,7 @@ class Radio:
 
     def _drop(self) -> None:
         self.up.clear()
+        self.status = "connecting"
         with self.tx:
             conn, self.conn = self.conn, None
         try:
@@ -183,7 +198,7 @@ class Radio:
     def link_problem(self, sysid: int) -> str | None:
         """Why a command to ``sysid`` cannot succeed right now, without waiting for an ACK timeout."""
         if not self.up.is_set():
-            return f"radio {self.rid} down"
+            return f"radio {self.rid} {'not found' if self.status == 'not_found' else 'down'}"
         t = self.last_rx.get(sysid)
         if t is None or time.monotonic() - t > LINK_LOST_S:
             return f"no telemetry from sysid {sysid}"

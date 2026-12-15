@@ -115,7 +115,9 @@ def parent_gone() -> bool:
     want = os.environ.get(SUPERVISOR_ENV, "")
     if IS_WIN or not want.isdigit():
         return False
-    return os.getppid() != int(want)
+    # ppid alone is not enough: an interpreter shim (pyenv, framework Python, a wrapper script) sits between
+    # Vishnu and the worker, so the direct parent differs even while Vishnu is healthy.
+    return os.getppid() != int(want) and not alive(int(want))
 
 
 def _ppid_table() -> dict[int, int]:
