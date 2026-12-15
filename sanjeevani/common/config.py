@@ -80,7 +80,7 @@ class Fleet(BaseModel):
     mission: Mission = Mission()
     gcs: Gcs
     video: VideoBand = VideoBand()
-    drones: list[Drone] = Field(min_length=2)
+    drones: list[Drone] = Field(min_length=1)
 
     warnings: list[str] = Field(default_factory=list, exclude=True)
     source_sha256: str = Field(default="", exclude=True)
