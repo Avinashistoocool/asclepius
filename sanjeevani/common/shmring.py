@@ -12,6 +12,7 @@ The writer fills slot ``counter % nslots``, then its meta, then bumps the counte
 """
 from __future__ import annotations
 
+import os
 import struct
 import time
 from multiprocessing import shared_memory
@@ -29,7 +30,27 @@ _META = struct.Struct("<Qd")
 
 
 def ring_name(sysid: int) -> str:
-    return f"sanjeevani_{C.PORT_BASE}_cam{sysid}"
+    # Short: macOS caps POSIX shared memory names at 31 characters (PSHMNAMLEN), "/" included.
+    return f"sjv{C.PORT_BASE}c{sysid}"
+
+
+def _attach(name: str) -> shared_memory.SharedMemory:
+    """Attach to an existing segment without letting this process's resource tracker unlink it at exit.
+
+    On macOS / Linux before Python 3.13, every SharedMemory (attachers too) is registered with the resource
+    tracker, which unlinks it when the attaching process exits, pulling the ring from under Garuda.
+    """
+    try:
+        return shared_memory.SharedMemory(name, track=False)  # Python 3.13+
+    except TypeError:
+        shm = shared_memory.SharedMemory(name)
+        if os.name != "nt":
+            try:
+                from multiprocessing import resource_tracker
+                resource_tracker.unregister(shm._name, "shared_memory")  # noqa: SLF001
+            except Exception:  # noqa: BLE001
+                pass
+        return shm
 
 
 def _size(w: int, h: int, c: int, n: int) -> int:
@@ -52,8 +73,12 @@ class RingWriter:
         size = _size(width, height, channels, nslots)
         try:
             self.shm = shared_memory.SharedMemory(self.name, create=True, size=size)
-        except FileExistsError:  # left over by a crashed writer (POSIX); reuse it
-            self.shm = shared_memory.SharedMemory(self.name)
+        except FileExistsError:  # left over by a crashed writer (POSIX); reuse it (close() unlinks it)
+            self.shm = shared_memory.SharedMemory(self.name)  # tracked: this process owns it now
+            if self.shm.size < size:
+                self.shm.close()
+                self.shm.unlink()
+                self.shm = shared_memory.SharedMemory(self.name, create=True, size=size)
         self.counter = 0
         self._hdr = _hdr_off(width, height, channels, nslots)
         _HDR.pack_into(self.shm.buf, self._hdr, MAGIC, VERSION, nslots, width, height, channels, 0)
@@ -87,7 +112,7 @@ class RingReader:
     """Attach to a camera ring; ``latest()`` returns (seq, t_capture, frame copy) or None."""
 
     def __init__(self, sysid: int):
-        self.shm = shared_memory.SharedMemory(ring_name(sysid))
+        self.shm = _attach(ring_name(sysid))
         # The header sits at the end; for the default geometry its offset is fixed.
         self._hdr = _hdr_off(WIDTH, HEIGHT, CHANNELS, NSLOTS)
         if self._hdr + _HDR.size > self.shm.size:

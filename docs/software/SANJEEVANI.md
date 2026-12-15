@@ -80,7 +80,7 @@ No module assumes a drone count, role mix or kit count: N, the roles and the cam
 |---|---|---|
 | `preset` | str | Free label |
 | `mission.max_survivors` / `fence_margin_m` / `keepout_m` | int / float / float | 10 / 3.5 / 8.0 |
-| `gcs.radios[]` | `{id, port, baud}` | One entry per telemetry radio: one radio per drone on a USB hub, each drone's `radio` names its own |
+| `gcs.radios[]` | `{id, port, usb_serial?, baud}` | One entry per telemetry radio: one radio per drone on a USB hub, each drone's `radio` names its own. `port` is a plain name (`COM5`, `/dev/cu.usbserial-A10K1234`), a per-OS map `{windows: COM5, darwin: /dev/cu.usbserial-A10K1234, linux: /dev/ttyUSB0}`, or `auto`. `usb_serial` (the FTDI/CP210x serial number from `python -m serial.tools.list_ports -v`) finds the radio on any OS and wins over `port` when it is plugged in. On macOS `/dev/tty.*` is rewritten to `/dev/cu.*`. |
 | `gcs.gpu` | `cuda:0` / `cpu` | Garuda detector device |
 | `video.band_mhz` | 5 / 10 / 20 | Walksnail Ascent bandwidth mode |
 | `drones[]` | list, N ≥ 2 | One entry per airframe |
@@ -92,7 +92,7 @@ No module assumes a drone count, role mix or kit count: N, the roles and the cam
 | `drones[].bays[]` | `{servo, pwm_hold, pwm_release}` | One entry per kit |
 | `drones[].video.type` | `walksnail-hd` / `analog` / `none` | `none` raises a Rule 8.14 warning (§4.3) |
 | `drones[].video.channel` | int | Walksnail channel, or analog frequency in MHz |
-| `drones[].video.capture` | device path or index | e.g. `video=USB Video #2` (DirectShow), `/dev/video2` or `file://rec.mp4` |
+| `drones[].video.capture` | device path or index, or a per-OS map | e.g. `video=USB Video #2` (Windows DirectShow name), an AVFoundation index such as `1` on macOS, `/dev/video2` on Linux or `file://rec.mp4`; `{windows: ..., darwin: ..., linux: ...}` picks one per OS |
 | `drones[].video.delay_ms` | float, optional | Seed for Kala; overwritten by calibration |
 | `drones[].search` | bool | Whether it gets a sweep sector from Vishwakarma (defaults to true for scout and hunter-dropper) |
 
@@ -111,28 +111,29 @@ preset: "5+3"
 mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
 gcs:
   gpu: cuda:0
-  radios:   # one telemetry radio per drone on a USB hub (placeholder COM ports: set them from Device Manager)
-    - {id: r1, port: COM5, baud: 57600}
-    - {id: r2, port: COM6, baud: 57600}
-    - {id: r3, port: COM7, baud: 57600}
-    - {id: r4, port: COM8, baud: 57600}
-    - {id: r5, port: COM9, baud: 57600}
-    - {id: r6, port: COM10, baud: 57600}
-    - {id: r7, port: COM11, baud: 57600}
-    - {id: r8, port: COM12, baud: 57600}
+  radios:   # one radio per drone on a USB hub. Placeholders: Windows COM from Device Manager, macOS `ls /dev/cu.*`;
+            # or add usb_serial: <FTDI serial> (python -m serial.tools.list_ports -v) to find it on any OS
+    - {id: r1, port: {windows: COM5, darwin: /dev/cu.usbserial-R1, linux: /dev/ttyUSB0}, baud: 57600}
+    - {id: r2, port: {windows: COM6, darwin: /dev/cu.usbserial-R2, linux: /dev/ttyUSB1}, baud: 57600}
+    - {id: r3, port: {windows: COM7, darwin: /dev/cu.usbserial-R3, linux: /dev/ttyUSB2}, baud: 57600}
+    - {id: r4, port: {windows: COM8, darwin: /dev/cu.usbserial-R4, linux: /dev/ttyUSB3}, baud: 57600}
+    - {id: r5, port: {windows: COM9, darwin: /dev/cu.usbserial-R5, linux: /dev/ttyUSB4}, baud: 57600}
+    - {id: r6, port: {windows: COM10, darwin: /dev/cu.usbserial-R6, linux: /dev/ttyUSB5}, baud: 57600}
+    - {id: r7, port: {windows: COM11, darwin: /dev/cu.usbserial-R7, linux: /dev/ttyUSB6}, baud: 57600}
+    - {id: r8, port: {windows: COM12, darwin: /dev/cu.usbserial-R8, linux: /dev/ttyUSB7}, baud: 57600}
 video: {band_mhz: 10}
 bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
 bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
 drones:
   # video.type: walksnail-hd | analog | none  (none raises a Rule 8.14 warning)
-  - {name: S1, sysid: 1, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 1, capture: "video=USB Video"}}
-  - {name: S2, sysid: 2, radio: r2, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
-  - {name: S3, sysid: 3, radio: r3, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
-  - {name: S4, sysid: 4, radio: r4, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
-  - {name: S5, sysid: 5, radio: r5, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
-  - {name: D1, sysid: 6, radio: r6, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: "video=USB Video #6"}}
-  - {name: D2, sysid: 7, radio: r7, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: "video=USB Video #7"}}
-  - {name: D3, sysid: 8, radio: r8, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: "video=USB Video #8"}}
+  - {name: S1, sysid: 1, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 1, capture: {windows: "video=USB Video", darwin: 0, linux: /dev/video0}}}
+  - {name: S2, sysid: 2, radio: r2, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: {windows: "video=USB Video #2", darwin: 1, linux: /dev/video2}}}
+  - {name: S3, sysid: 3, radio: r3, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: {windows: "video=USB Video #3", darwin: 2, linux: /dev/video4}}}
+  - {name: S4, sysid: 4, radio: r4, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: {windows: "video=USB Video #4", darwin: 3, linux: /dev/video6}}}
+  - {name: S5, sysid: 5, radio: r5, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: {windows: "video=USB Video #5", darwin: 4, linux: /dev/video8}}}
+  - {name: D1, sysid: 6, radio: r6, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: {windows: "video=USB Video #6", darwin: 5, linux: /dev/video10}}}
+  - {name: D2, sysid: 7, radio: r7, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: {windows: "video=USB Video #7", darwin: 6, linux: /dev/video12}}}
+  - {name: D3, sysid: 8, radio: r8, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: {windows: "video=USB Video #8", darwin: 7, linux: /dev/video14}}}
 ```
 
 The 5 Walksnail Ascent VTX+VRX pairs on hand go to the scouts. The deliverers are shown with analog cameras
@@ -145,21 +146,22 @@ preset: "3+2"
 mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
 gcs:
   gpu: cuda:0
-  radios:   # one telemetry radio per drone on a USB hub (placeholder COM ports: set them from Device Manager)
-    - {id: r1, port: COM5, baud: 57600}
-    - {id: r2, port: COM6, baud: 57600}
-    - {id: r3, port: COM7, baud: 57600}
-    - {id: r4, port: COM8, baud: 57600}
-    - {id: r5, port: COM9, baud: 57600}
+  radios:   # one radio per drone on a USB hub. Placeholders: Windows COM from Device Manager, macOS `ls /dev/cu.*`;
+            # or add usb_serial: <FTDI serial> (python -m serial.tools.list_ports -v) to find it on any OS
+    - {id: r1, port: {windows: COM5, darwin: /dev/cu.usbserial-R1, linux: /dev/ttyUSB0}, baud: 57600}
+    - {id: r2, port: {windows: COM6, darwin: /dev/cu.usbserial-R2, linux: /dev/ttyUSB1}, baud: 57600}
+    - {id: r3, port: {windows: COM7, darwin: /dev/cu.usbserial-R3, linux: /dev/ttyUSB2}, baud: 57600}
+    - {id: r4, port: {windows: COM8, darwin: /dev/cu.usbserial-R4, linux: /dev/ttyUSB3}, baud: 57600}
+    - {id: r5, port: {windows: COM9, darwin: /dev/cu.usbserial-R5, linux: /dev/ttyUSB4}, baud: 57600}
 video: {band_mhz: 10}
 bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
 bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
 drones:
-  - {name: H1, sysid: 1, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 1, capture: "video=USB Video"}}
-  - {name: H2, sysid: 2, radio: r2, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
-  - {name: H3, sysid: 3, radio: r3, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
-  - {name: D1, sysid: 4, radio: r4, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
-  - {name: D2, sysid: 5, radio: r5, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
+  - {name: H1, sysid: 1, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 1, capture: {windows: "video=USB Video", darwin: 0, linux: /dev/video0}}}
+  - {name: H2, sysid: 2, radio: r2, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 2, capture: {windows: "video=USB Video #2", darwin: 1, linux: /dev/video2}}}
+  - {name: H3, sysid: 3, radio: r3, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 3, capture: {windows: "video=USB Video #3", darwin: 2, linux: /dev/video4}}}
+  - {name: D1, sysid: 4, radio: r4, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 4, capture: {windows: "video=USB Video #4", darwin: 3, linux: /dev/video6}}}
+  - {name: D2, sysid: 5, radio: r5, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 5, capture: {windows: "video=USB Video #5", darwin: 4, linux: /dev/video8}}}
 ```
 
 3+2 uses exactly the 5 Walksnail pairs, with no analog cameras. Before choosing it, re-check the 2-kit AUW against the
@@ -297,6 +299,6 @@ Dependencies (9 pip packages): `pymavlink`, `pyzmq`, `msgpack`, `pydantic`, `pyy
 
 ## 10. Testing hooks
 
-- **SITL:** N ArduCopter SITL instances from the same fleet YAML. `python scripts\sitl.py start -n 2` runs the prebuilt Windows SITL (no WSL), then `python -m sanjeevani --fleet config/presets/sitl.yaml --sitl` uses real MAVLink with simulated video (see README). Garuda can also read recorded video files (`video.capture: file://...`). Narada inserts a NAV_TAKEOFF as mission item 1 because ArduCopter refuses AUTO on the ground without it.
+- **SITL:** N ArduCopter SITL instances from the same fleet YAML. `python scripts/sitl.py start -n 2` runs the prebuilt Windows SITL (no WSL) or, on macOS/Linux, a local ArduCopter SITL build (see docs/USAGE.md), then `python -m sanjeevani --fleet config/presets/sitl.yaml --sitl` uses real MAVLink with simulated video (see README). Garuda can also read recorded video files (`video.capture: file://...`). Narada inserts a NAV_TAKEOFF as mission item 1 because ArduCopter refuses AUTO on the ground without it.
 - **Replay:** Smriti replays a tlog + MP4 + journal into the bus, for offline regression of Garuda, Kala and Dhanvantari.
 - **Chaos:** kill each worker in turn mid-mission and confirm that Vishnu (root) restarts it with zero operator action (C4).

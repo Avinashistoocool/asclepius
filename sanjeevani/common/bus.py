@@ -14,6 +14,7 @@ import msgpack
 import zmq
 
 from . import contract as C
+from . import proc
 
 HB_PERIOD_S = 0.2
 
@@ -189,7 +190,7 @@ class Worker:
             self.pub.send(C.SYS_HB, proc=self.name, pid=os.getpid())
 
     def run(self) -> None:
-        for sig in ("SIGTERM", "SIGBREAK"):  # SIGBREAK: Vishnu's CTRL_BREAK_EVENT on Windows
+        for sig in ("SIGTERM", "SIGBREAK", "SIGHUP"):  # SIGBREAK: Vishnu's CTRL_BREAK_EVENT on Windows
             try:
                 signal.signal(getattr(signal, sig), lambda *_: self.stop.set())
             except (AttributeError, ValueError):
@@ -197,6 +198,7 @@ class Worker:
         self.setup()
         period = 1.0 / self.tick_hz
         next_tick = time.monotonic()
+        next_orphan_check = 0.0
         try:
             while not self.stop.is_set():
                 wait = max(0.0, next_tick - time.monotonic())
@@ -213,6 +215,10 @@ class Worker:
                         next_tick = time.monotonic() + period
                     self.tick()
                 self.heartbeat()
+                if time.monotonic() >= next_orphan_check:
+                    next_orphan_check = time.monotonic() + 1.0
+                    if proc.parent_gone():  # macOS / Linux: Vishnu died without stopping us
+                        self.stop.set()
         finally:
             self.teardown()
             self.pub.close()

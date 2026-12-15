@@ -75,6 +75,7 @@ class Supervisor:
         os.makedirs(self.logs, exist_ok=True)
         os.environ["SANJEEVANI_RUN_TOKEN"] = run_token(Path(args.run_dir))
         os.environ["SANJEEVANI_RUN_DIR"] = str(args.run_dir)
+        os.environ[proc.SUPERVISOR_ENV] = str(os.getpid())  # POSIX workers stop if this process vanishes
 
     def spawn(self, c: Child) -> None:
         argv = [sys.executable, "-m", f"sanjeevani.{c.name}", *cli.child_argv(self.args), *c.extra]
@@ -136,7 +137,7 @@ class Supervisor:
     def on_exit(self, c: Child) -> None:
         if c.popen.returncode == C.EXIT_NO_SITL:
             self.give_up(c, "SITL not running / SANJEEVANI_MAVLINK not set: run "
-                            "scripts\\sitl.py start, then launch again")
+                            "python scripts/sitl.py start, then launch again")
         else:
             self.schedule_restart(c, f"exit code {c.popen.returncode}")
 
@@ -297,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
         sup.stop.set()
 
     signal.signal(signal.SIGINT, _stop)
-    for sig in ("SIGTERM", "SIGBREAK"):
+    for sig in ("SIGTERM", "SIGBREAK", "SIGHUP"):  # SIGHUP: the macOS / Linux terminal was closed
         try:
             signal.signal(getattr(signal, sig), _stop)
         except (AttributeError, ValueError):

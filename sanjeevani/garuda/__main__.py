@@ -19,7 +19,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from ..common import bus, cli
+from ..common import bus, cli, serialports
 from ..common import contract as C
 from ..common.config import load_fleet
 from ..common.shmring import RingWriter
@@ -129,10 +129,14 @@ class Garuda(bus.Worker):
 
     def _real_grab(self, cam: Camera) -> None:
         import cv2
-        src = cam.video.capture
+        src = serialports.per_os(cam.video.capture)
+        if src is None:
+            log.warning("%s: video.capture has no entry for %s; no video", cam.name, serialports.os_key())
+            return
+        backend = {"windows": cv2.CAP_DSHOW, "darwin": cv2.CAP_AVFOUNDATION}.get(serialports.os_key(), cv2.CAP_ANY)
         while not self.stop.is_set():
             dev = int(src) if isinstance(src, int) or str(src).isdigit() else str(src)
-            cap = cv2.VideoCapture(dev, cv2.CAP_DSHOW) if isinstance(dev, int) else cv2.VideoCapture(dev)
+            cap = cv2.VideoCapture(dev, backend) if isinstance(dev, int) else cv2.VideoCapture(dev)
             if not cap.isOpened():
                 log.warning("%s: cannot open capture %r; retrying", cam.name, src)
                 self.stop.wait(2.0)

@@ -23,10 +23,20 @@ class Mission(_Strict):
     keepout_m: float = 8.0
 
 
+OsKey = Literal["windows", "darwin", "linux"]
+
+
 class Radio(_Strict):
     id: str
-    port: str
+    port: Union[str, dict[OsKey, str]] = "auto"   # plain, per-OS map, or "auto" (needs usb_serial)
+    usb_serial: Optional[str] = None               # USB serial number: found on any OS (common/serialports.py)
     baud: int = 57600
+
+    @model_validator(mode="after")
+    def _auto_needs_serial(self) -> "Radio":
+        if self.port == "auto" and not self.usb_serial:
+            raise ValueError(f"radio {self.id}: port 'auto' needs usb_serial")
+        return self
 
 
 class Gcs(_Strict):
@@ -47,7 +57,7 @@ class Bay(_Strict):
 class Video(_Strict):
     type: Literal["walksnail-hd", "analog", "none"]
     channel: Optional[int] = None
-    capture: Optional[Union[str, int]] = None
+    capture: Optional[Union[str, int, dict[OsKey, Union[str, int]]]] = None   # per-OS map allowed
     delay_ms: Optional[float] = None
 
 

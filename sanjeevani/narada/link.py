@@ -16,6 +16,8 @@ os.environ.setdefault("MAVLINK20", "1")
 
 from pymavlink import mavutil  # noqa: E402
 
+from ..common import serialports  # noqa: E402
+
 log = logging.getLogger("narada.link")
 GCS_SYSID = 255
 FAST_MSGS = {"GLOBAL_POSITION_INT": 10.0, "ATTITUDE": 10.0}   # C1
@@ -30,7 +32,7 @@ MODE_NAMES = {v: k for k, v in MODES.items()}
 
 def _endpoints(fleet) -> dict[str, tuple[str, int]]:
     over = os.environ.get("SANJEEVANI_MAVLINK", "").strip()
-    out = {r.id: (r.port, r.baud) for r in fleet.gcs.radios}
+    out = {r.id: (serialports.resolve(r.port, r.usb_serial), r.baud) for r in fleet.gcs.radios}
     if over and "=" not in over:
         return {rid: (over, b) for rid, (_p, b) in out.items()}
     for part in filter(None, over.split(",")):
@@ -39,7 +41,12 @@ def _endpoints(fleet) -> dict[str, tuple[str, int]]:
     return out
 
 
-NO_SITL = "SITL not running / SANJEEVANI_MAVLINK not set: run scripts\\sitl.py start"
+def _overridden(rid: str) -> bool:
+    over = os.environ.get("SANJEEVANI_MAVLINK", "").strip()
+    return bool(over) and ("=" not in over or any(p.split("=", 1)[0].strip() == rid for p in over.split(",") if "=" in p))
+
+
+NO_SITL = "SITL not running / SANJEEVANI_MAVLINK not set: run python scripts/sitl.py start"
 
 
 def sitl_problem(fleet, timeout_s: float = 1.0) -> str | None:
@@ -75,10 +82,10 @@ class Radio:
     unplugged, never plugged in, or whose drone is out of range never blocks the others or Narada's main loop.
     """
 
-    def __init__(self, rid: str, device: str, baud: int, sysids: set[int], connect=None):
-        self.rid, self.device, self.sysids = rid, device, sysids
-        self._connect = connect or (lambda: mavutil.mavlink_connection(
-            device, baud=baud, source_system=GCS_SYSID, source_component=190, autoreconnect=True, retries=0))
+    def __init__(self, rid: str, device: str, baud: int, sysids: set[int], connect=None, resolve=None):
+        self.rid, self.device, self.sysids, self.baud = rid, device, sysids, baud
+        self._resolve = resolve                # re-finds a usb_serial radio on each attempt (plugged in late)
+        self._connect = connect or self._open
         self.conn = None
         self.up = threading.Event()
         self.lock = threading.Lock()
@@ -91,6 +98,14 @@ class Radio:
         self._last_hb = 0.0
         self.thread = threading.Thread(target=self._rx, daemon=True, name=f"rx-{rid}")
         self.thread.start()
+
+    def _open(self):
+        if self._resolve is not None:
+            self.device = self._resolve() or self.device
+        if not self.device:
+            raise OSError("no serial port found for this radio")
+        return mavutil.mavlink_connection(self.device, baud=self.baud, source_system=GCS_SYSID,
+                                          source_component=190, autoreconnect=True, retries=0)
 
     def _rx(self) -> None:
         warned = False
@@ -221,7 +236,10 @@ class MavLink:
         for r in fleet.gcs.radios:
             ids = {d.sysid for d in fleet.drones if d.radio == r.id}
             dev, baud = eps[r.id]
-            self.radios[r.id] = Radio(r.id, dev, baud, ids)
+            again = None
+            if r.usb_serial and not _overridden(r.id):
+                again = (lambda r=r: serialports.resolve(r.port, r.usb_serial, quiet=True))
+            self.radios[r.id] = Radio(r.id, dev, baud, ids, resolve=again)
             for s in ids:
                 self.by_sysid[s] = self.radios[r.id]
         self._latest: dict[int, dict[str, dict]] = {}

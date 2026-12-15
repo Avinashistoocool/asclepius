@@ -1,9 +1,11 @@
-"""Process lifetime helpers for Vishnu root: nothing outlives the launcher (stdlib only, Windows first).
+"""Process lifetime helpers for Vishnu root: nothing outlives the launcher (stdlib only; Windows, macOS, Linux).
 
 * :func:`kill_on_exit` puts this process in a Windows job object with KILL_ON_JOB_CLOSE. Every child (and
   grandchild, e.g. the real python behind a .venv shim) joins the job, so when Vishnu ends for any reason,
-  including a closed console or a hard kill, Windows kills the whole tree.
-* :func:`kill_tree` kills a process and all its descendants (``taskkill /T /F`` on Windows).
+  including a closed console or a hard kill, Windows kills the whole tree. macOS and Linux have no job objects:
+  there every worker watches its parent (:func:`parent_gone`) and stops when Vishnu disappears.
+* :func:`kill_tree` kills a process and all its descendants (``taskkill /T /F`` on Windows; ``ps`` tree walk
+  plus process groups on macOS / Linux).
 * :func:`port_owner` / :func:`busy_ports` name the PID holding a loopback port before the stack binds it.
 * :func:`write_stackfile` / :func:`stop_stack` back ``python -m sanjeevani stop``.
 """
@@ -102,6 +104,56 @@ def alive(pid: int) -> bool:
     return True
 
 
+SUPERVISOR_ENV = "SANJEEVANI_SUPERVISOR_PID"
+
+
+def parent_gone() -> bool:
+    """POSIX only: True when the Vishnu that started this worker has died (the worker was re-parented).
+
+    Windows needs no check: the job object from :func:`kill_on_exit` already kills orphans.
+    """
+    want = os.environ.get(SUPERVISOR_ENV, "")
+    if IS_WIN or not want.isdigit():
+        return False
+    return os.getppid() != int(want)
+
+
+def _ppid_table() -> dict[int, int]:
+    """pid -> parent pid for every process (POSIX ``ps``, works on macOS and Linux)."""
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True, text=True,
+                             timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    table = {}
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) == 2 and f[0].isdigit() and f[1].isdigit():
+            table[int(f[0])] = int(f[1])
+    return table
+
+
+def descendants(pid: int) -> list[int]:
+    """Every live descendant of ``pid`` (POSIX), children before grandchildren."""
+    kids: dict[int, list[int]] = {}
+    for p, pp in _ppid_table().items():
+        kids.setdefault(pp, []).append(p)
+    out, todo = [], list(kids.get(pid, []))
+    while todo:
+        p = todo.pop(0)
+        if p not in out and p != pid:
+            out.append(p)
+            todo.extend(kids.get(p, []))
+    return out
+
+
+def _sigkill(pid: int) -> None:
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def kill_tree(pid: int) -> None:
     """Kill ``pid`` and every descendant, without waiting for them to shut down cleanly."""
     if not alive(pid):
@@ -109,14 +161,38 @@ def kill_tree(pid: int) -> None:
     if IS_WIN:
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
                        creationflags=_NO_WINDOW)
-    else:
-        try:
-            os.killpg(os.getpgid(pid), signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
+        return
+    own_group = os.getpgrp()
+    for _ in range(3):  # a dying parent may still fork: walk again until nothing is left
+        tree = [pid] + descendants(pid)
+        groups = set()
+        for p in tree:
             try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
+                g = os.getpgid(p)
+            except (ProcessLookupError, PermissionError):
+                continue
+            # Only whole groups a process of this tree leads (children started with start_new_session):
+            # never the group of the shell or of this process.
+            if g == p and g != own_group:
+                groups.add(g)
+        for g in groups:
+            try:
+                os.killpg(g, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
                 pass
+        for p in tree:
+            _sigkill(p)
+        if not any(alive(p) and not _zombie(p) for p in descendants(pid)):
+            break
+
+
+def _zombie(pid: int) -> bool:
+    try:
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                             timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return out.startswith("Z") or not out
 
 
 def ask_stop(popen: subprocess.Popen) -> None:
@@ -132,9 +208,16 @@ def ask_stop(popen: subprocess.Popen) -> None:
 
 # --------------------------------------------------------------------------- ports
 def port_free(port: int, host: str = C.HOST) -> bool:
+    """True when ``host:port`` can be bound the way zmq and http.server bind it.
+
+    On macOS / Linux both set SO_REUSEADDR (so a port in TIME_WAIT after a stop is free again); on Windows
+    SO_REUSEADDR would let two listeners share a port, so neither sets it there and neither do we.
+    """
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        s.bind((host, port))  # no SO_REUSEADDR: fails exactly when zmq/http.server would
+        if not IS_WIN:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind((host, port))
         return True
     except OSError:
         return False
@@ -192,6 +275,21 @@ def cmdlines(pids: list[int] | None = None) -> dict[int, str]:
         rows = [rows] if isinstance(rows, dict) else rows
         return {int(r["ProcessId"]): r.get("CommandLine") or "" for r in rows}
     out: dict[int, str] = {}
+    if not Path("/proc/self/cmdline").exists():  # macOS (and BSDs): no procfs, ask ps
+        try:
+            res = subprocess.run(["ps", "-A", "-ww", "-o", "pid=", "-o", "command="], capture_output=True,
+                                 text=True, timeout=30, errors="replace").stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return {}
+        for line in res.splitlines():
+            f = line.strip().split(None, 1)
+            if not f or not f[0].isdigit():
+                continue
+            pid = int(f[0])
+            if pids and pid not in pids:
+                continue
+            out[pid] = f[1].strip() if len(f) > 1 else ""
+        return out
     for d in Path("/proc").glob("[0-9]*"):
         pid = int(d.name)
         if pids and pid not in pids:

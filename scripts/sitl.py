@@ -1,9 +1,13 @@
-"""ArduCopter SITL on Windows without WSL or Docker.
+"""ArduCopter SITL for SANJEEVANI on Windows, macOS and Linux (no WSL, no Docker). Standard library only.
 
-Uses ArduPilot's prebuilt Cygwin SITL (the build Mission Planner's "Simulation" tab runs), cached in the
-gitignored ``tools/sitl/`` folder. Standard library only.
+* Windows: ArduPilot's prebuilt Cygwin SITL (the build Mission Planner's "Simulation" tab runs), downloaded once
+  and cached in the gitignored ``tools/sitl/`` folder.
+* macOS / Linux: ArduPilot publishes no prebuilt SITL for these, so build ``arducopter`` once from an ArduPilot
+  checkout (``./waf configure --board sitl && ./waf copter``, native arm64 or x86_64). This script then uses the
+  first of: ``$SANJEEVANI_SITL_BIN``, ``tools/sitl/bin/arducopter``, ``$ARDUPILOT_HOME/build/sitl/bin/arducopter``,
+  ``~/ardupilot/build/sitl/bin/arducopter``. ``copter.parm`` comes from that checkout or is downloaded once.
 
-    python scripts/sitl.py start -n 2      # downloads once, starts 2 copters, prints SANJEEVANI_MAVLINK
+    python scripts/sitl.py start -n 2      # starts 2 copters, prints SANJEEVANI_MAVLINK
     python scripts/sitl.py status
     python scripts/sitl.py stop            # kills only the PIDs this script started
 
@@ -53,7 +57,55 @@ def _get(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
+IS_WIN = os.name == "nt"
+BUILD_HINT = ("no ArduCopter SITL binary found. ArduPilot has no prebuilt SITL for this OS; build it once:\n"
+              "  git clone --recurse-submodules https://github.com/ArduPilot/ardupilot ~/ardupilot\n"  # rulecheck: allow OFFLINE dev-time build instructions
+              "  cd ~/ardupilot && Tools/environment_install/install-prereqs-mac.sh -y   # Linux: install-prereqs-ubuntu.sh\n"
+              "  ./waf configure --board sitl && ./waf copter\n"
+              "then run this again, or point SANJEEVANI_SITL_BIN at build/sitl/bin/arducopter")
+
+
+def _posix_candidates() -> list[Path]:
+    out = []
+    if os.environ.get("SANJEEVANI_SITL_BIN"):
+        out.append(Path(os.environ["SANJEEVANI_SITL_BIN"]).expanduser())
+    out.append(BIN / "arducopter")
+    if os.environ.get("ARDUPILOT_HOME"):
+        out.append(Path(os.environ["ARDUPILOT_HOME"]).expanduser() / "build" / "sitl" / "bin" / "arducopter")
+    out.append(Path.home() / "ardupilot" / "build" / "sitl" / "bin" / "arducopter")
+    return out
+
+
+def find_posix_binary() -> Path | None:
+    for c in _posix_candidates():
+        if c.is_file() and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def _posix_parm(exe: Path, force: bool) -> Path:
+    """copter.parm in the cache: copied from the ArduPilot checkout that built ``exe``, else downloaded."""
+    dest = BIN / "copter.parm"
+    if dest.exists() and not force:
+        return dest
+    for root in exe.resolve().parents:
+        src = root / "Tools" / "autotest" / "default_params" / "copter.parm"
+        if src.is_file():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+            return dest
+    _get(PARM_URL, dest)
+    return dest
+
+
 def download(channel: str = "CopterStable", force: bool = False) -> Path:
+    """The SITL executable to run (Windows: downloaded and cached; macOS / Linux: a local build)."""
+    if not IS_WIN:
+        exe = find_posix_binary()
+        if exe is None:
+            sys.exit(BUILD_HINT)
+        _posix_parm(exe, force)
+        return exe
     exe = BIN / "ArduCopter.exe"
     if exe.exists() and (BIN / "copter.parm").exists() and not force:
         return exe
@@ -88,20 +140,30 @@ def _load_pids() -> list[dict]:
 
 
 def _alive(pid: int) -> bool:
-    if os.name == "nt":
+    if IS_WIN:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
-        return str(pid) in out
+        return str(pid) in out.split()
+    try:
+        os.waitpid(pid, os.WNOHANG)  # reap it if it is our own exited child (start's dead-instance check)
+    except ChildProcessError:
+        pass
     try:
         os.kill(pid, 0)
-        return True
-    except OSError:
+    except ProcessLookupError:
         return False
+    except PermissionError:
+        return True
+    try:  # a zombie still answers kill(pid, 0)
+        st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return True
+    return bool(st) and not st.startswith("Z")
 
 
 def _spawn(cmd: list[str], wd: Path, log) -> subprocess.Popen:
     """Start one copter detached, so it outlives the shell (and any job object) that ran ``start``."""
     kw = dict(cwd=wd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-    if os.name != "nt":
+    if not IS_WIN:
         return subprocess.Popen(cmd, start_new_session=True, **kw)
     base = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
     try:
@@ -139,17 +201,26 @@ def start(n: int, speedup: float, wipe: bool, home: tuple[float, ...], base: int
         sys.exit(f"SITL instance(s) exited at once: {dead}; see the sitl.log files")
     mav = endpoints(n, base)
     print("\nSANJEEVANI_MAVLINK=" + mav)
-    print(f'PowerShell:  $env:SANJEEVANI_MAVLINK = "{mav}"')
+    if IS_WIN:
+        print(f'PowerShell:  $env:SANJEEVANI_MAVLINK = "{mav}"')
+    else:
+        print(f'bash/zsh:    export SANJEEVANI_MAVLINK="{mav}"')
     print(f"Then:        python -m sanjeevani --fleet {preset(n)} --sitl")
 
 
 def stop() -> None:
     for p in _load_pids():
         if _alive(p["pid"]):
-            if os.name == "nt":
+            if IS_WIN:
                 subprocess.run(["taskkill", "/PID", str(p["pid"]), "/T", "/F"], capture_output=True)
             else:
-                os.kill(p["pid"], signal.SIGTERM)
+                try:  # each copter leads its own session and process group (start_new_session)
+                    if os.getpgid(p["pid"]) == p["pid"]:
+                        os.killpg(p["pid"], signal.SIGTERM)
+                    else:
+                        os.kill(p["pid"], signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
             print(f"stopped PID {p['pid']} (copter {p['sysid']})")
     PIDS.unlink(missing_ok=True)
 
@@ -166,7 +237,7 @@ def status() -> None:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python scripts/sitl.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("download", help="fetch and cache the SITL binaries")
+    d = sub.add_parser("download", help="Windows: fetch and cache the SITL binaries; macOS/Linux: locate the local build")
     d.add_argument("--channel", default="CopterStable", help="CopterStable (default), Beta or '' for latest")
     d.add_argument("--force", action="store_true")
     s = sub.add_parser("start", help="start N copters")

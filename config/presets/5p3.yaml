@@ -4,25 +4,26 @@ preset: "5+3"
 mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
 gcs:
   gpu: cuda:0
-  radios:   # one telemetry radio per drone on a USB hub (placeholder COM ports: set them from Device Manager)
-    - {id: r1, port: COM5, baud: 57600}
-    - {id: r2, port: COM6, baud: 57600}
-    - {id: r3, port: COM7, baud: 57600}
-    - {id: r4, port: COM8, baud: 57600}
-    - {id: r5, port: COM9, baud: 57600}
-    - {id: r6, port: COM10, baud: 57600}
-    - {id: r7, port: COM11, baud: 57600}
-    - {id: r8, port: COM12, baud: 57600}
+  radios:   # one radio per drone on a USB hub. Placeholders: Windows COM from Device Manager, macOS `ls /dev/cu.*`;
+            # or add usb_serial: <FTDI serial> (python -m serial.tools.list_ports -v) to find it on any OS
+    - {id: r1, port: {windows: COM5, darwin: /dev/cu.usbserial-R1, linux: /dev/ttyUSB0}, baud: 57600}
+    - {id: r2, port: {windows: COM6, darwin: /dev/cu.usbserial-R2, linux: /dev/ttyUSB1}, baud: 57600}
+    - {id: r3, port: {windows: COM7, darwin: /dev/cu.usbserial-R3, linux: /dev/ttyUSB2}, baud: 57600}
+    - {id: r4, port: {windows: COM8, darwin: /dev/cu.usbserial-R4, linux: /dev/ttyUSB3}, baud: 57600}
+    - {id: r5, port: {windows: COM9, darwin: /dev/cu.usbserial-R5, linux: /dev/ttyUSB4}, baud: 57600}
+    - {id: r6, port: {windows: COM10, darwin: /dev/cu.usbserial-R6, linux: /dev/ttyUSB5}, baud: 57600}
+    - {id: r7, port: {windows: COM11, darwin: /dev/cu.usbserial-R7, linux: /dev/ttyUSB6}, baud: 57600}
+    - {id: r8, port: {windows: COM12, darwin: /dev/cu.usbserial-R8, linux: /dev/ttyUSB7}, baud: 57600}
 video: {band_mhz: 10}
 bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
 bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
 drones:
   # video.type: walksnail-hd | analog | none  (none raises a Rule 8.14 warning)
-  - {name: S1, sysid: 1, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 1, capture: "video=USB Video"}}
-  - {name: S2, sysid: 2, radio: r2, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
-  - {name: S3, sysid: 3, radio: r3, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
-  - {name: S4, sysid: 4, radio: r4, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
-  - {name: S5, sysid: 5, radio: r5, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
-  - {name: D1, sysid: 6, radio: r6, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: "video=USB Video #6"}}
-  - {name: D2, sysid: 7, radio: r7, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: "video=USB Video #7"}}
-  - {name: D3, sysid: 8, radio: r8, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: "video=USB Video #8"}}
+  - {name: S1, sysid: 1, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 1, capture: {windows: "video=USB Video", darwin: 0, linux: /dev/video0}}}
+  - {name: S2, sysid: 2, radio: r2, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: {windows: "video=USB Video #2", darwin: 1, linux: /dev/video2}}}
+  - {name: S3, sysid: 3, radio: r3, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: {windows: "video=USB Video #3", darwin: 2, linux: /dev/video4}}}
+  - {name: S4, sysid: 4, radio: r4, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: {windows: "video=USB Video #4", darwin: 3, linux: /dev/video6}}}
+  - {name: S5, sysid: 5, radio: r5, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: {windows: "video=USB Video #5", darwin: 4, linux: /dev/video8}}}
+  - {name: D1, sysid: 6, radio: r6, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: {windows: "video=USB Video #6", darwin: 5, linux: /dev/video10}}}
+  - {name: D2, sysid: 7, radio: r7, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: {windows: "video=USB Video #7", darwin: 6, linux: /dev/video12}}}
+  - {name: D3, sysid: 8, radio: r8, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: {windows: "video=USB Video #8", darwin: 7, linux: /dev/video14}}}
