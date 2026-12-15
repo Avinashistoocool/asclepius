@@ -1,8 +1,9 @@
 # SANJEEVANI operator guide
 
 A step-by-step guide for whoever runs the ground station: from a fresh laptop to a flown mission and a clean
-shutdown. All commands are for **PowerShell** in the `asclepius` folder. Each section starts from the
-previous one; skip what you have already done.
+shutdown. Commands are shown for **PowerShell on Windows** in the `asclepius` folder; on a **Mac** use
+Terminal and read the [macOS](#macos) section first (same commands, `/` paths, `source .venv/bin/activate`,
+`/dev/cu.*` radio ports). Each section starts from the previous one; skip what you have already done.
 
 | | Section |
 |---|---|
@@ -15,6 +16,7 @@ previous one; skip what you have already done.
 | 7 | [Shutdown](#7-shutdown) |
 | 8 | [Troubleshooting](#8-troubleshooting) |
 | 9 | [Quick-reference card](#9-quick-reference-card) |
+| | [macOS](#macos): install, radio ports, drivers, SITL build, permission prompts |
 
 ---
 
@@ -36,7 +38,8 @@ If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope CurrentUser Remote
 
 ### 1b. Field laptop with no internet (wheelhouse)
 
-On a connected machine (same Python version, Windows):
+On a connected machine (same Python version and OS; or pass `--target windows|macos-arm64|macos-x86|linux
+--python 3.12` to download wheels for a different laptop):
 
 ```powershell
 python scripts\build_wheelhouse.py            # runtime packages -> wheelhouse\
@@ -125,21 +128,28 @@ Optional: Mission Planner / QGroundControl can watch copter *i* on UDP `14550 + 
 **One SiK telemetry radio per drone**, all plugged into a **powered USB hub** on the GCS laptop. Each ground
 radio is paired (same NetID) with the radio on its drone.
 
-1. **Plug in the radios one at a time** and note which COM port each gets in **Device Manager → Ports
-   (COM & LPT)**. Label each radio with its drone name (S1…S5, D1…D3).
-2. **Map COM ports in the preset.** Edit `config/presets/5p3.yaml` (or `3p2.yaml`):
+1. **Plug in the radios one at a time** and note which port each gets: Windows **Device Manager → Ports
+   (COM & LPT)**; macOS `ls /dev/cu.*`. Label each radio with its drone name (S1…S5, D1…D3).
+   `python -m serial.tools.list_ports -v` lists every port with its USB serial number on any OS.
+2. **Map ports in the preset.** Edit `config/presets/5p3.yaml` (or `3p2.yaml`). A port can be one name or a
+   per-OS map, so the same preset works on Windows and macOS:
    ```text
    gcs:
      radios:
-       - {id: r1, port: COM5, baud: 57600}   # radio labelled S1
-       - {id: r2, port: COM6, baud: 57600}   # radio labelled S2
+       - {id: r1, port: {windows: COM5, darwin: /dev/cu.usbserial-A10K1, linux: /dev/ttyUSB0}, baud: 57600}  # S1
+       - {id: r2, port: COM6, usb_serial: A10K2XYZ, baud: 57600}   # S2: found by USB serial number if plugged in
        ...
    drones:
      - {name: S1, sysid: 1, radio: r1, role: scout, ...}
    ```
    Each drone's `radio:` must name its radio's `id`, and its `sysid` must equal the autopilot's
    `SYSID_THISMAV`. Baud must match the SiK air rate configuration (57600 default).
-3. **Video capture**: each drone's `video.capture` names its USB capture device (`"video=USB Video #2"` etc.).
+   **`usb_serial`** (the FTDI/CP210x serial number from `list_ports -v`) is the most robust choice: the radio
+   is found on whichever port it lands on, on any OS, and wins over `port` when it is plugged in. Use
+   `port: auto` with `usb_serial` to rely on it alone.
+3. **Video capture**: each drone's `video.capture` names its USB capture device: Windows
+   `"video=USB Video #2"` (DirectShow name), macOS a camera index `0`, `1`, … (AVFoundation order), Linux
+   `/dev/video0`. Per-OS maps work here too.
 4. **Power-on order:** GCS radios plugged in → launch the stack → power the drones. Drone cards turn from
    grey to live as heartbeats arrive.
 5. Check every drone card: link bars, GPS, battery ≥ 80 %. The START checklist names anything missing.
@@ -277,7 +287,11 @@ Logs and the mission database stay in `data\runs\<time>\` (`data\runs\LATEST` na
 | Map blurry when zoomed in | Past cached zoom (overzoom) | Normal; fetch with a higher `--zmax` if needed |
 | `already holds a mission ... Pass --resume` | `--run-dir` points at an old run | Add `--resume`, or drop `--run-dir` |
 | A module keeps restarting, then the stack stops | Real fault in that module | Send `data\runs\<run>\logs\<module>.log` to the developers |
-| `pip install` fails offline | Wheelhouse missing / wrong Python version | Rebuild with `build_wheelhouse.py` on the same Python version |
+| `pip install` fails offline | Wheelhouse missing / wrong Python version or OS | Rebuild with `build_wheelhouse.py` on the same Python version, or `--target` the laptop's OS/CPU |
+| macOS: `/dev/cu.*` has no radio | Driver not loaded or not approved | See [macOS radios](#radios-and-drivers) |
+| macOS: `Resource busy` on a port | Another app (Mission Planner, `screen`) holds it | Close that app; use the `/dev/cu.*` name |
+| macOS: `arducopter` "cannot be opened" | Gatekeeper quarantine | `xattr -d com.apple.quarantine path/to/arducopter` |
+| macOS: no video, camera prompt never seen | Terminal has no Camera permission | System Settings → Privacy & Security → Camera → enable Terminal, relaunch |
 
 ---
 
@@ -304,4 +318,77 @@ VIEW       V 2D/3D   M basemap   F fit/reset   1-9 select/follow   0 unfollow
 
 STOP       Ctrl+C   |   python -m sanjeevani stop   |   python scripts\sitl.py stop
 START NEEDS telemetry + battery >= 80 % + GPS + uploads + failsafe params, per drone
+MACOS      source .venv/bin/activate   |   ls /dev/cu.*   |   export SANJEEVANI_MAVLINK=...
+```
+
+---
+
+## macOS
+
+Everything runs on macOS 13+ on Apple silicon (arm64) and Intel (x86_64); CI tests both on every push.
+Commands are the same as in the sections above, with three differences: `/` in paths,
+`source .venv/bin/activate` instead of `Activate.ps1`, and `export`/`unset` instead of `$env:`.
+
+### Install
+
+```bash
+xcode-select --install                         # compilers + git (once)
+brew install python@3.12 git-lfs               # Homebrew from https://brew.sh if missing
+git lfs install && git lfs pull                # detector weights
+python3.12 -m venv .venv
+source .venv/bin/activate                      # every new Terminal window
+python -m pip install -r requirements.txt
+```
+
+Use the Homebrew (or python.org) Python 3.12, not the system `/usr/bin/python3`. For an offline field Mac,
+build the wheelhouse on a connected machine with
+`python scripts/build_wheelhouse.py --target macos-arm64 --python 3.12` (`macos-x86` for Intel), copy the
+folder, then `pip install --no-index --find-links wheelhouse -r requirements.txt`.
+
+### Radios and drivers
+
+- List ports: `ls /dev/cu.*` or `python -m serial.tools.list_ports -v`. Use the **`/dev/cu.*`** name
+  (`cu.usbserial-XXXX` for FTDI/CP210x, `cu.usbmodemXXXX` for USB-CDC). The `tty.*` twin waits for a
+  modem carrier on open; SANJEEVANI converts a `tty.` name to `cu.` for you.
+- **FTDI** (most SiK radios, e.g. Holybro/3DR): driver built into macOS, nothing to install.
+- **CP210x** (Silicon Labs): recent macOS includes a driver. If no port appears, install the Silicon Labs
+  *CP210x VCP driver for macOS*, approve it in **System Settings → Privacy & Security** (*Allow*), replug.
+- **CH340/CH341** clones: install the WCH macOS driver and approve it the same way.
+- Port names change with the USB socket. Put each radio's `usb_serial` in the preset
+  ([section 4](#4-real-hardware-bring-up)) so it is found wherever it is plugged in.
+
+### SITL on macOS
+
+ArduPilot ships no prebuilt SITL for macOS, so build it once (needs internet):
+
+```bash
+git clone --recurse-submodules https://github.com/ArduPilot/ardupilot ~/ardupilot
+cd ~/ardupilot && Tools/environment_install/install-prereqs-mac.sh -y && . ~/.profile
+./waf configure --board sitl && ./waf copter
+```
+
+The build matches your Mac's CPU. `python scripts/sitl.py start -n 8` then finds
+`~/ardupilot/build/sitl/bin/arducopter` by itself (or set `export SANJEEVANI_SITL_BIN=/path/to/arducopter`,
+or `ARDUPILOT_HOME`). `python scripts/sitl.py env` prints the `export SANJEEVANI_MAVLINK=...` line; clear it
+with `unset SANJEEVANI_MAVLINK` before flying real hardware.
+
+### Permission prompts
+
+- **Gatekeeper**: a binary copied from another Mac or downloaded (e.g. `arducopter`) may be refused with
+  *"cannot be opened because the developer cannot be verified"*. Run
+  `xattr -d com.apple.quarantine path/to/arducopter`, or allow it in **System Settings → Privacy & Security**.
+- **Local Network** (macOS 15+): Terminal/Python may ask to *find devices on your local network*. Click
+  **Allow**. The GCS itself only uses `127.0.0.1`, but UDP MAVLink links can trigger the prompt.
+- **Incoming connections** (firewall on): allow or deny Python; only local connections are needed.
+- **Camera**: the first live-video launch asks for Terminal's camera access (USB/HDMI capture cards count as
+  cameras). Allow it; if declined, enable it in **System Settings → Privacy & Security → Camera**, relaunch.
+
+### Run and stop
+
+```bash
+source .venv/bin/activate
+python -m sanjeevani --fleet config/presets/5p3.yaml        # Ctrl+C to stop
+open http://127.0.0.1:8080
+python -m sanjeevani stop                                    # if the Terminal was closed or ports stay busy
+python scripts/sitl.py stop
 ```

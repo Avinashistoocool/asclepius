@@ -4,7 +4,7 @@
 swarm for search and rescue. Search drones sweep a field, the ground station's camera AI finds survivors
 and marks them on the map, and delivery drones drop survival kits on them.
 
-**SANJEEVANI** is the ground station software. It runs **on one Windows laptop, fully offline**: there is no
+**SANJEEVANI** is the ground station software. It runs **on one Windows or macOS laptop, fully offline**: there is no
 internet, no cloud and no companion computer at runtime. You use it through a web page, **Sanjaya**, at
 <http://127.0.0.1:8080>, and you have four buttons: **LOAD, START, RECALL, ABORT**. Everything else is automatic.
 
@@ -34,6 +34,22 @@ python -m pip install -r requirements.txt     # installs the packages (needs int
 - **No internet on the field laptop?** Build a wheelhouse on a connected machine and install from it.
   See [Offline install](docs/DEVELOPER.md#fully-offline-on-one-gcs-laptop).
 - Every new PowerShell window needs `.\.venv\Scripts\Activate.ps1` again before running anything below.
+
+### macOS
+
+Install [Homebrew](https://brew.sh), then in Terminal, in the `asclepius` folder:
+
+```bash
+brew install python@3.12 git-lfs
+git lfs install && git lfs pull
+python3.12 -m venv .venv
+source .venv/bin/activate                     # every new Terminal window needs this again
+python -m pip install -r requirements.txt
+```
+
+Use `python -m sanjeevani ...` exactly as below, and `open http://127.0.0.1:8080` instead of `start`. Radios
+show up as `/dev/cu.usbserial-*` or `/dev/cu.usbmodem*` (`ls /dev/cu.*`). For drivers, SITL on macOS and the
+Gatekeeper / Local Network prompts, see [docs/USAGE.md#macos](docs/USAGE.md#macos).
 
 ## 2. Quickstart: a simulated mission in 3 commands
 

@@ -54,8 +54,8 @@ def playwright_check(base: str, shots: Path) -> None:
         page = b.new_page(viewport={"width": 1440, "height": 900})
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(base + "/", wait_until="domcontentloaded")
-        page.wait_for_function("document.querySelectorAll('.dcard').length > 0",
-                               timeout=30000)
+        # locator waits avoid wait_for_function's eval, which the GCS CSP blocks
+        page.locator(".dcard").first.wait_for(state="attached", timeout=30000)
         page.wait_for_timeout(1500)
         shots.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(shots / f"gcs-{sys.platform}.png"))
