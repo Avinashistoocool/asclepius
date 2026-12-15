@@ -43,7 +43,7 @@ Legend: green = designed in-house · blue = sourced per BOM · yellow = vendor s
 | Propulsion | 4 × 2808-class 1100–1300 KV, 8×4 in props, 4 × 6S 50–60 A ESC | ≈ 1.97 kg take-off mass, hover ~490 g per motor |
 | Battery | 6S 5000 mAh LiPo (111 Wh) | ≈ 15 min available vs ≈ 6 min planned |
 | Camera / video | **Walksnail Avatar Ascent Lite** camera/VTX, fixed downward mount | 1080p/720p, 147° FOV, ~35 ms link latency; feeds the ground detector |
-| Telemetry | MAVLink telemetry radio (multipoint recommended) | Position, attitude, AGL to the GCS at 10 Hz, status at 2 Hz (C1); missions and commands up |
+| Telemetry | MAVLink telemetry radio, point-to-point pair (one ground radio per drone on the GCS USB hub) | Position, attitude, AGL to the GCS at 10 Hz, status at 2 Hz (C1); missions and commands up |
 | RC link | RC receiver | Safety pilot only; never used in the mission (−50) |
 | Payload | 1 × bay: bottom door, servo latch, release sensor, ground safety lock | Released by `DO_SET_SERVO` from Dhanvantari on the GCS |
 

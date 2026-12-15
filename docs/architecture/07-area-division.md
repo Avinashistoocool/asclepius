@@ -36,8 +36,8 @@ flowchart LR
   - A survivor between the keep-out and the fence is still served. Drop targets are the one
     exception to the keep-out: they may sit up to 1 m inside the FC fence, with the 0.3 m aim offset
     pointing inward.
-- **Coverage planner:** Vishwakarma runs the `swarm_lab/sweep.py` level-set sweep (harmonic, MAT,
-  geodesic and lawnmower fronts), keeps every method that covers 100 % of the keep-out polygon at the
+- **Coverage planner:** Vishwakarma runs the `swarm_lab/sweep.py` level-set sweep (harmonic, MAT and
+  geodesic fronts; the lawnmower field is never auto-selected), keeps every method that covers 100 % of the keep-out polygon at the
   survey altitude, and flies the one with the shortest longest-drone path. The old parallel lanes
   (`plan_lawnmower`) are only a fallback: `SANJEEVANI_PLANNER=lawnmower`, or automatic if the sweep raises.
 - **Swath:** the footprint comes from the full 147° × 62.22° view of the Walksnail Avatar Ascent Lite:

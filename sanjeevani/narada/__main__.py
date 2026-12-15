@@ -34,8 +34,12 @@ class Narada(bus.Worker):
         self._t_step = time.monotonic()
         real = args.sitl or not args.sim
         if real:
-            from .link import MavLink  # pymavlink only needed with real radios / SITL
-            self.link = MavLink(self.fleet)
+            from .link import MavLink, sitl_problem  # pymavlink only needed with real radios / SITL
+            problem = sitl_problem(self.fleet) if args.sitl else None
+            if problem:
+                log.error("%s", problem)
+                raise SystemExit(C.EXIT_NO_SITL)   # Vishnu stops the stack: a restart would only fail again
+            self.link = MavLink(self.fleet, alive=self.heartbeat)
         else:
             self.link = SimLink(self.fleet)
         log.info("narada up (%s), %d drones", "mavlink" if real else "sim", len(self.fleet.drones))
@@ -49,7 +53,7 @@ class Narada(bus.Worker):
             ok, detail = self.link.command(int(req["sysid"]), req["kind"], req["args"])
             if ok:
                 break
-            if detail.startswith(("unknown", "unsupported", "no drone")):
+            if detail.startswith(("unknown", "unsupported", "no drone", "radio ", "no telemetry")):
                 break
             if attempt + 1 < RETRIES:
                 time.sleep(0.05)

@@ -31,7 +31,7 @@ SURVEY_MAX_ALT_M = 33.0
 SURVEY_STAGGER_M = 2.0      # per-drone altitude step inside the band
 SURVEY_OVERLAP = 0.1        # swarm_lab side-overlap margin on altitude
 SWEEP_GRID = 200            # coverage verification grid (cells per side)
-SWEEP_METHODS = ("harmonic", "mat", "lawnmower", "geodesic")  # tie-break order (paper: harmonic first)
+SWEEP_METHODS = ("harmonic", "mat", "geodesic")  # tie-break order (paper: harmonic first); lawnmower never auto-picked
 PATH_TOL_M, ALT_TOL_M = 1.0, 1.0
 # Old lawnmower fallback (07 v0.4): parallel lanes, 30 m swath at 25 m.
 LANE_ALT_M = 25.0

@@ -10,5 +10,6 @@ scikit-image>=0.22
 shapely>=2.0
 opencv-python>=4.9
 pymavlink>=2.4.40
+pyserial>=3.5          # pymavlink's serial transport: one USB telemetry radio per drone
 matplotlib>=3.8
 pytest>=8

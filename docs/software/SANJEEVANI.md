@@ -31,7 +31,7 @@ compute (see D2 and D12 in ARCHITECTURE.md), so all autonomy runs GCS-side over 
 | **Vishnu (root)** | Launches every worker from the config, watches heartbeats, and auto-restarts a dead worker from Brahma's journal. Never asks the operator. Hosts the ZMQ proxy. | config, `sys.hb` → spawn/restart, `sys.health` | main process (parent of all) | Python |
 | **Brahma** | Fleet core / mission orchestrator / **state store**. Owns the mission phase machine and the one authoritative state (drones, survivors, tasks), and journals every change. | all `*.evt` topics → `state.*` snapshots, journal | 1 process, single-writer event loop | Python |
 | **Narada** | MAVLink link layer. One reader thread per radio, routing by SYSID. Sets stream rates and sends commands with ACK/retry. The only module that touches serial. | radios ↔ `mav.rx.<id>`, `mav.cmd` | 1 process, 1 thread per radio | Python (pymavlink) |
-| **Vishwakarma** | Planner. Boundary → sectors → lawnmower lanes → ArduPilot missions. Applies the 8 m planner keep-out and re-plans the sweep when a searcher is lost. | boundary file, fleet config → `plan.missions` | 1 process, on demand | Python (swarm_lab) |
+| **Vishwakarma** | Planner. Boundary → sectors → harmonic / medial-axis / geodesic sweep paths (never lawnmower unless forced) → ArduPilot missions. Applies the 8 m planner keep-out and re-plans the sweep when a searcher is lost. | boundary file, fleet config → `plan.missions` | 1 process, on demand | Python (swarm_lab) |
 | **Garuda** | Video capture + YOLO + geotag. A latest-frame grab thread per capture card feeds YOLO at 1280 px (or 2×2 tiles). Each detection is ray-cast to the ground using the pose from Kala. | capture devices, `kala.pose` → `garuda.det`, shm frames | 1 capture process per camera + 1 shared detector process (GPU) | Python (OpenCV, Ultralytics) |
 | **Kala** | Frame-to-pose sync. Calibrates the delay per chain from an LED blink, interpolates the MAVLink pose ring buffer, and runs a drift check. OSD OCR is the backup ([09b](../architecture/09b-frame-sync.md)). | `mav.rx.*`, shm frames → `kala.pose`, `kala.delay` | 1 process; OCR in a thread pool | Python (NumPy; template OCR) |
 | **Dhanvantari** | Task allocation + delivery/drop controller. Hungarian assignment with dynamic re-allocation. Drop sequence: fly-to → nadir re-tag → position-target align → release. | `state.*` → `dhanvantari.task`, `mav.cmd` | 1 process | Python (SciPy) |
@@ -80,7 +80,7 @@ No module assumes a drone count, role mix or kit count: N, the roles and the cam
 |---|---|---|
 | `preset` | str | Free label |
 | `mission.max_survivors` / `fence_margin_m` / `keepout_m` | int / float / float | 10 / 3.5 / 8.0 |
-| `gcs.radios[]` | `{id, port, baud}` | One entry per telemetry radio (or one multipoint radio) |
+| `gcs.radios[]` | `{id, port, baud}` | One entry per telemetry radio: one radio per drone on a USB hub, each drone's `radio` names its own |
 | `gcs.gpu` | `cuda:0` / `cpu` | Garuda detector device |
 | `video.band_mhz` | 5 / 10 / 20 | Walksnail Ascent bandwidth mode |
 | `drones[]` | list, N ≥ 2 | One entry per airframe |
@@ -111,19 +111,28 @@ preset: "5+3"
 mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
 gcs:
   gpu: cuda:0
-  radios: [{id: r1, port: COM5, baud: 57600}]       # multipoint, or one entry per radio
+  radios:   # one telemetry radio per drone on a USB hub (placeholder COM ports: set them from Device Manager)
+    - {id: r1, port: COM5, baud: 57600}
+    - {id: r2, port: COM6, baud: 57600}
+    - {id: r3, port: COM7, baud: 57600}
+    - {id: r4, port: COM8, baud: 57600}
+    - {id: r5, port: COM9, baud: 57600}
+    - {id: r6, port: COM10, baud: 57600}
+    - {id: r7, port: COM11, baud: 57600}
+    - {id: r8, port: COM12, baud: 57600}
 video: {band_mhz: 10}
 bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
 bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
 drones:
+  # video.type: walksnail-hd | analog | none  (none raises a Rule 8.14 warning)
   - {name: S1, sysid: 1, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 1, capture: "video=USB Video"}}
-  - {name: S2, sysid: 2, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
-  - {name: S3, sysid: 3, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
-  - {name: S4, sysid: 4, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
-  - {name: S5, sysid: 5, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
-  - {name: D1, sysid: 6, radio: r1, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: "video=USB Video #6"}}
-  - {name: D2, sysid: 7, radio: r1, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: "video=USB Video #7"}}
-  - {name: D3, sysid: 8, radio: r1, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: "video=USB Video #8"}}
+  - {name: S2, sysid: 2, radio: r2, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
+  - {name: S3, sysid: 3, radio: r3, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
+  - {name: S4, sysid: 4, radio: r4, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
+  - {name: S5, sysid: 5, radio: r5, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
+  - {name: D1, sysid: 6, radio: r6, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: "video=USB Video #6"}}
+  - {name: D2, sysid: 7, radio: r7, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: "video=USB Video #7"}}
+  - {name: D3, sysid: 8, radio: r8, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: "video=USB Video #8"}}
 ```
 
 The 5 Walksnail Ascent VTX+VRX pairs on hand go to the scouts. The deliverers are shown with analog cameras
@@ -134,16 +143,23 @@ on channels outside 5.725–5.829 GHz so that Rule 8.14 is met. `type: none` is 
 ```yaml
 preset: "3+2"
 mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
-gcs: {gpu: cuda:0, radios: [{id: r1, port: COM5, baud: 57600}]}
+gcs:
+  gpu: cuda:0
+  radios:   # one telemetry radio per drone on a USB hub (placeholder COM ports: set them from Device Manager)
+    - {id: r1, port: COM5, baud: 57600}
+    - {id: r2, port: COM6, baud: 57600}
+    - {id: r3, port: COM7, baud: 57600}
+    - {id: r4, port: COM8, baud: 57600}
+    - {id: r5, port: COM9, baud: 57600}
 video: {band_mhz: 10}
 bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
 bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
 drones:
   - {name: H1, sysid: 1, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 1, capture: "video=USB Video"}}
-  - {name: H2, sysid: 2, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
-  - {name: H3, sysid: 3, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
-  - {name: D1, sysid: 4, radio: r1, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
-  - {name: D2, sysid: 5, radio: r1, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
+  - {name: H2, sysid: 2, radio: r2, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
+  - {name: H3, sysid: 3, radio: r3, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
+  - {name: D1, sysid: 4, radio: r4, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
+  - {name: D2, sysid: 5, radio: r5, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
 ```
 
 3+2 uses exactly the 5 Walksnail pairs, with no analog cameras. Before choosing it, re-check the 2-kit AUW against the
@@ -204,6 +220,23 @@ velocity alignment, video loss → RTL, and 20–50 Hz telemetry.
 10  Operator START → Brahma: phase SEARCH → staggered ARM/TAKEOFF → AUTO
 11  No operator input until Vishnu lands the last drone (ABORT / RECALL are the only other inputs)
 ```
+
+**LOAD / START arguments.** Both accept `survivors_expected` (int ≥ 1, default 10) and `count_uncertain`
+(bool, default false). Until the mission is ready, `/api/state` → `mission.not_ready` lists every preflight
+reason (for example "no telemetry from sysid 2" or "battery 64% < 80%"); Sanjaya shows the list next to the
+disabled START button. In `--sitl`/`--sim` runs the battery check only warns.
+
+**Mission rules.**
+- The search ends when `survivors_expected` survivors are CONFIRMED or the area is fully covered, whichever
+  comes first. With `count_uncertain` the count is ignored and the whole area is always covered.
+  `mission.progress.search_end_reason` says which happened.
+- Searchers (scouts and hunter-droppers) never deliver while the search runs. Deliverers take the queue as
+  survivors are confirmed. When every kit is used the search carries on, and every confirmed survivor is still
+  logged for the report.
+- Hunter-droppers (and scouts with kits) deliver only after the search has ended.
+- After a drop, the drone climbs back to its altitude layer, then resumes its task (AUTO for a searcher,
+  staging for a deliverer with kits left) or RTLs if it has no kits and no task.
+- The sweep planner never auto-selects lawnmower lanes (see Vishwakarma).
 
 ## 7. Data model (summary; see [03](03-data-model.md))
 

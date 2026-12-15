@@ -46,6 +46,10 @@ SECTOR_PENALTY_S = 60.0
 BATTERY_RESERVE_PCT = 40.0
 BATTERY_PENALTY_S = 120.0
 MIN_LAYER_ALT_M = 15.0
+STAGING_ALT_M = 35.0       # deliverer layers 35 / 37 / 39 m (brahma.core.staging_alt)
+ALT_STEP_M = 2.0
+CLIMB_MS = 1.0             # conservative climb rate for the post-drop timeout
+CLIMB_MARGIN_S = 30.0
 ASSIGNABLE_PHASES = ("SEARCH", "DELIVER")
 OPEN_TASK = ("PENDING", "ACTIVE", "ALIGNING")
 
@@ -64,6 +68,26 @@ def cost_s(drone: dict, survivor: dict, battery_pct: float | None, finder: bool)
     if battery_pct is not None and battery_pct < BATTERY_RESERVE_PCT:
         c += BATTERY_PENALTY_S * (BATTERY_RESERVE_PCT - battery_pct) / BATTERY_RESERVE_PCT
     return c
+
+
+def may_deliver(phase: str, searcher: bool, state: str) -> bool:
+    """Role gate: searchers never deliver while the search runs; deliverers take the queue as survivors are
+    confirmed. Once the search has ended (DELIVER) every drone with a kit may deliver."""
+    if phase == "SEARCH":
+        return not searcher and state == "IDLE"
+    if phase == "DELIVER":
+        return state in ("IDLE", "SEARCH")
+    return False
+
+
+def after_drop(phase: str, searcher: bool, was_searching: bool, resume_seq: int | None, kits_left: int) -> str:
+    """What a drone does once it has climbed back to its layer after a drop:
+    ``auto`` resume the sector, ``stage`` go back to the staging point to wait for the next task, ``rtl`` home."""
+    if phase == "SEARCH" and searcher and was_searching and resume_seq is not None:
+        return "auto"
+    if phase in ASSIGNABLE_PHASES and kits_left > 0:
+        return "stage"
+    return "rtl"
 
 
 def solve(columns: list[tuple[int, dict, float | None]], survivors: list[dict]) -> list[tuple[int, int, float]]:
@@ -168,17 +192,8 @@ class Dhanvantari(bus.Worker):
             if not open_sv:
                 return
             free = [d for s, d in self.drones.items() if self._available(s)]
-            # 1) first find goes to the finder (08)
-            rest = []
-            for sv in sorted(open_sv, key=lambda v: v["first_seen"]):
-                f = sv.get("found_by")
-                d = self.drones.get(f)
-                if d is not None and d in free and d["state"] == "SEARCH" and self._free_bays(f):
-                    free.remove(d)
-                    self._assign(f, sv, "DROP_OWN", 0.0)
-                else:
-                    rest.append(sv)
-            # 2) Hungarian over free kits x remaining survivors (C5)
+            rest = sorted(open_sv, key=lambda v: v["first_seen"])
+            # Hungarian over free kits x open survivors (C5); the finder keeps DROP_OWN as the task kind
             cols = []
             for d in free:
                 for _bay in self._free_bays(d["sysid"]):
@@ -202,7 +217,7 @@ class Dhanvantari(bus.Worker):
         d = self.drones[s]
         if s in self.busy or not d["link_ok"] or not d["armed"] or (d["alt_rel_m"] or 0.0) < 2.0:
             return False
-        if d["state"] not in ("SEARCH", "IDLE"):
+        if not may_deliver(self.phase, bool(self.cfg[s].search), d["state"]):
             return False
         return bool(self._free_bays(s))
 
@@ -229,19 +244,20 @@ class Dhanvantari(bus.Worker):
         if not r.get("ok"):
             raise RuntimeError(f"{kind}: {r.get('detail')}")
 
-    def _check(self, task: dict) -> tuple[float, float, float]:
-        if self.stop.is_set() or self.phase not in ASSIGNABLE_PHASES:
+    def _check(self, task: dict, cancel: bool = True) -> tuple[float, float, float]:
+        if self.stop.is_set() or (cancel and self.phase not in ASSIGNABLE_PHASES):
             raise Cancelled(self.phase)
         p = self.pos.get(task["sysid"])
         if p is None or time.monotonic() - p[3] > LINK_LOST_S:
             raise RuntimeError("telemetry lost")
         return p[0], p[1], p[2]
 
-    def _fly(self, task: dict, lat: float, lon: float, alt: float, timeout: float, tol: float = ARRIVE_M) -> None:
+    def _fly(self, task: dict, lat: float, lon: float, alt: float, timeout: float, tol: float = ARRIVE_M,
+             cancel: bool = True) -> None:
         self._cmd(task["sysid"], "GOTO", lat=lat, lon=lon, alt_m=alt)
         t0 = time.monotonic()
         while True:
-            la, lo, al = self._check(task)
+            la, lo, al = self._check(task, cancel)
             if geo.dist_m(la, lo, lat, lon) < tol and abs(al - alt) < 0.5:
                 return
             if time.monotonic() - t0 > timeout:
@@ -316,24 +332,32 @@ class Dhanvantari(bus.Worker):
             self.busy.pop(s, None)
             self._dirty = True
         if state == "DONE":
-            self._resume(task, was_searching, resume_seq)
+            self._resume(task, was_searching, resume_seq, layer)
 
-    def _resume(self, task: dict, was_searching: bool, resume_seq: int | None) -> None:
-        """Climb back: the finder resumes AUTO where it left its sector, a deliverer goes back to staging."""
+    def _resume(self, task: dict, was_searching: bool, resume_seq: int | None, layer: float) -> None:
+        """Climb straight up to the drone's layer over the drop point (even if the phase changed meanwhile),
+        then resume the sector in AUTO, go back to staging for the next kit, or RTL (``after_drop``)."""
         s = task["sysid"]
         cfg = self.cfg[s]
         try:
-            if self.phase not in ASSIGNABLE_PHASES:
-                return
-            if cfg.search and was_searching:
-                self._fly(task, task["lat"], task["lon"], 25.0, 60.0, tol=3.0)
-                if resume_seq is not None:
-                    self._cmd(s, "MISSION_SET_CURRENT", seq=resume_seq)
+            if s in self.staging_k:
+                layer = max(layer, STAGING_ALT_M + ALT_STEP_M * self.staging_k[s])
+            self._cmd(s, "GOTO", lat=task["lat"], lon=task["lon"], alt_m=layer)
+            p = self.pos.get(s)
+            climb_s = CLIMB_MARGIN_S + abs(layer - (p[2] if p else 0.0)) / CLIMB_MS
+            self._fly(task, task["lat"], task["lon"], layer, climb_s, tol=3.0, cancel=False)
+            kits_left = len(self._free_bays(s))
+            action = after_drop(self.phase, bool(cfg.search), was_searching, resume_seq, kits_left)
+            log.info("task %d: back at %.0f m, %s (phase %s, %d kits left)", task["tid"], layer, action,
+                     self.phase, kits_left)
+            if action == "auto":
+                self._cmd(s, "MISSION_SET_CURRENT", seq=resume_seq)
                 self._cmd(s, "SET_MODE", mode="AUTO")
-            elif self.boundary:
-                k = self.staging_k.get(s, 0)
+            elif action == "stage" and self.boundary:
                 c = geo.centroid(self.boundary)
-                self._cmd(s, "GOTO", lat=c[0], lon=c[1], alt_m=35.0 + 2.0 * k)
+                self._cmd(s, "GOTO", lat=c[0], lon=c[1], alt_m=layer)
+            elif action == "rtl" and self.phase not in ("RECALL", "DONE"):   # RECALL: Vishnu owns the landing
+                self._cmd(s, "SET_MODE", mode="RTL")
         except Cancelled as exc:
             log.info("task %d resume skipped (%s)", task["tid"], exc)
         except Exception as exc:  # noqa: BLE001

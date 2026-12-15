@@ -52,7 +52,7 @@ flowchart TB
 
   subgraph Z2["② LINKS: local radios only, no GSM, LTE, internet or cloud (Rule 8.17)"]
     direction LR
-    L1["MAVLink telemetry<br/>multipoint radio, 1 ground node<br/>missions, position targets, servo"]
+    L1["MAVLink telemetry<br/>one radio per drone, USB hub<br/>missions, position targets, servo"]
     L2["5× Walksnail, 10 MHz mode<br/>5.725–5.829 GHz (bench test)"]
     L3["3× analog 5.8 GHz<br/>deliverers, outside Walksnail band"]
     L4["RC 2.4 GHz safety pilot<br/>RC failsafe enabled"]

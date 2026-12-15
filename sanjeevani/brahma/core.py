@@ -46,6 +46,8 @@ SEARCH_ALT_M = 25.0        # CameraParams(altitude_m=25) footprint used by Vishw
 STAGING_ALT_M = 35.0       # 07-area-division: deliverers loiter at 35 / 37 / 39 m
 ALT_STEP_M = 2.0
 MIN_START_BATTERY_PCT = 80.0
+DEFAULT_SURVIVORS = 10     # search ends after this many confirmed survivors unless the count is uncertain
+CONFIRMED = ("CONFIRMED", "ASSIGNED", "DELIVERED")
 # C3 failsafe params, set and read back (PARAM_VALUE echo) before START is allowed.
 # FS_OPTIONS bit 1 (value 2) = continue in AUTO on GCS failsafe.
 PREFLIGHT_PARAMS = {"FS_GCS_ENABLE": 1.0, "FS_OPTIONS": 2.0, "FS_THR_ENABLE": 1.0}
@@ -58,9 +60,13 @@ def staging_alt(index: int) -> float:
 
 
 class Core:
-    def __init__(self, fleet: Fleet):
+    def __init__(self, fleet: Fleet, sim: bool = False):
         self.fleet = fleet
+        self.sim = sim                     # --sim / --sitl: simulated batteries are not real, warn only
         self.phase = "SETUP"
+        self.target_n = int(fleet.mission.max_survivors or DEFAULT_SURVIVORS)
+        self.uncertain = False             # survivor count unknown: ignore target_n, cover the whole area
+        self.search_end: str | None = None  # why SEARCH ended: "target" (N confirmed) or "coverage"
         self.boundary: list[list[float]] | None = None
         self.t_start: float | None = None
         self.aborted = False
@@ -114,19 +120,33 @@ class Core:
             reason = geo.polygon_ok(cmd.args["boundary"])
             if reason:
                 return self._reply(rid, False, reason)
-            self.boundary = [[float(p[0]), float(p[1])] for p in cmd.args["boundary"]]
+            boundary = [[float(p[0]), float(p[1])] for p in cmd.args["boundary"]]
+            # Vishwakarma replans only when the boundary changes: on a re-LOAD of the same area keep its plan and
+            # upload it again, or the mission would wait for a plan that never comes.
+            keep = self.plan if boundary == self.boundary else {}
+            self.boundary = boundary
+            self.target_n = int(cmd.args.get("survivors_expected",
+                                             self.fleet.mission.max_survivors or DEFAULT_SURVIVORS))
+            self.uncertain = bool(cmd.args.get("count_uncertain", False))
             self.phase = "SETUP"
-            self.plan, self.uploads, self.params, self.notes = {}, {}, {}, []
+            self.plan, self.uploads, self.params, self.notes = keep, {}, {}, []
             for d in self.drones.values():
                 d["sector_id"] = None
+            for s, m in keep.items():
+                self.drones[s]["sector_id"] = m.get("sector_id")
             self._changed()
             self._reply(rid, True, "boundary loaded; planning", self.phase)
             return [("seq", s, [("PARAM_SET", {"name": n, "value": v})], 0.0, f"param:{n}")
-                    for s in self.drones for n, v in PREFLIGHT_PARAMS.items()]
+                    for s in self.drones for n, v in PREFLIGHT_PARAMS.items()] + \
+                   [("seq", s, [("MISSION_UPLOAD", {"items": m["items"]})], 0.0, "upload") for s, m in keep.items()]
         if cmd.cmd == "START":
             if self.phase != "READY":
                 return self._reply(rid, False, f"START needs READY (phase {self.phase})")
-            self.phase, self.t_start = "SEARCH", t
+            if "survivors_expected" in cmd.args:
+                self.target_n = int(cmd.args["survivors_expected"])
+            if "count_uncertain" in cmd.args:
+                self.uncertain = bool(cmd.args["count_uncertain"])
+            self.phase, self.t_start, self.search_end = "SEARCH", t, None
             self._changed()
             self._reply(rid, True, "mission started", self.phase)
             return self._start_actions()
@@ -139,6 +159,16 @@ class Core:
         self.aborted = self.aborted or cmd.cmd == "ABORT"
         self._changed()
         return self._reply(rid, True, f"{cmd.cmd} accepted; Vishnu is landing the fleet", self.phase)
+
+    def recover_actions(self) -> list[tuple]:
+        """Preflight work to redo after a journal replay (a restart drops the in-flight PARAM_SET / upload results)."""
+        if self.phase not in ("SETUP", "READY") or not self.boundary:
+            return []
+        out = [("seq", s, [("PARAM_SET", {"name": n, "value": v})], 0.0, f"param:{n}")
+               for s in self.drones for n, v in PREFLIGHT_PARAMS.items() if self.params.get(s, {}).get(n) is not True]
+        out += [("seq", s, [("MISSION_UPLOAD", {"items": m["items"]})], 0.0, "upload")
+                for s, m in self.plan.items() if self.uploads.get(s) is not True]
+        return out
 
     def _reply(self, req_id: str, ok: bool, detail: str, phase: str | None = None) -> list:
         self.reply = C.reply(req_id, ok, detail, phase or self.phase)
@@ -205,8 +235,8 @@ class Core:
             fix = self._x[s]["fix"]
             if fix is not None and fix < 3:
                 why.append(f"{d['name']}: no 3D GPS fix")
-            if d["battery_pct"] is not None and d["battery_pct"] < MIN_START_BATTERY_PCT:
-                why.append(f"{d['name']}: battery {d['battery_pct']:.0f}%")
+            if d["battery_pct"] is not None and d["battery_pct"] < MIN_START_BATTERY_PCT and not self.sim:
+                why.append(f"{d['name']}: battery {d['battery_pct']:.0f}% < {MIN_START_BATTERY_PCT:.0f}%")
         return why
 
     def warnings(self) -> list[str]:
@@ -218,7 +248,14 @@ class Core:
                 w.append(f"{d['name']}: NO VIDEO")
         if self.phase in ("SETUP", "READY"):
             w += self.preflight()
+            if self.sim:
+                w += [f"{d['name']}: battery {d['battery_pct']:.0f}% (sim: not blocking START)"
+                      for d in self.drones.values()
+                      if d["battery_pct"] is not None and d["battery_pct"] < MIN_START_BATTERY_PCT]
         return w + self.notes[-5:]
+
+    def confirmed(self) -> int:
+        return sum(1 for v in self.survivors.values() if v["status"] in CONFIRMED)
 
     # ------------------------------------------------------------------ telemetry
     def _on_mav(self, ev: dict, t: float) -> list[tuple]:
@@ -379,8 +416,13 @@ class Core:
                 self.phase = "DONE"
                 self._changed()
             elif ph == "SEARCH" and all(self.drones[s]["state"] != "SEARCH" for s in self.searchers):
-                self.phase = "DELIVER"
+                self.phase, self.search_end = "DELIVER", "coverage"
                 self._changed()
+                out += self._end_search_actions()   # stop the sweep's trailing RTL item: kits still to drop
+        if self.phase == "SEARCH" and not self.uncertain and self.confirmed() >= self.target_n:
+            self.phase, self.search_end = "DELIVER", "target"
+            self._changed()
+            out += self._end_search_actions()
         if self.phase == "DELIVER":
             open_sv = any(sv["status"] in ("CANDIDATE", "CONFIRMED", "ASSIGNED") for sv in self.survivors.values())
             for s, d in self.drones.items():
@@ -391,6 +433,22 @@ class Core:
                     out.append(("seq", s, [("SET_MODE", {"mode": "RTL"})], 0.0, "standby-rtl"))
         return out
 
+    def _end_search_actions(self) -> list[tuple]:
+        """The search ended (N confirmed or full coverage): searchers still in AUTO (sweeping, or on the
+        sweep's final RTL item) stop. With kits they hold (GUIDED) and become deliverers; without kits they
+        RTL. Searchers already on a task are left to Dhanvantari."""
+        out = []
+        for s in self.searchers:
+            d = self.drones[s]
+            if d["task_tid"] is not None or d["mode"] != "AUTO" or not d["armed"]:
+                continue
+            if d["kits_left"] > 0:
+                out.append(("seq", s, [("SET_MODE", {"mode": "GUIDED"})], 0.0, "search-end"))
+            else:
+                self._x[s]["rtl_sent"] = True
+                out.append(("seq", s, [("SET_MODE", {"mode": "RTL"})], 0.0, "search-end"))
+        return out
+
     # ------------------------------------------------------------------ snapshots for state.*
     def mission_body(self, t: float) -> dict[str, Any]:
         sv = list(self.survivors.values())
@@ -398,8 +456,11 @@ class Core:
         return {"phase": self.phase, "preset": self.fleet.preset, "t_start": self.t_start,
                 "clock_s": None if self.t_start is None else round(t - self.t_start, 1),
                 "boundary": self.boundary, "warnings": self.warnings(),
+                "not_ready": self.preflight() if self.phase in ("SETUP", "READY") else [],
                 "progress": {"survivors": len(sv),
-                             "confirmed": sum(1 for v in sv if v["status"] in ("CONFIRMED", "ASSIGNED", "DELIVERED")),
+                             "confirmed": self.confirmed(),
+                             "survivors_expected": self.target_n, "count_uncertain": self.uncertain,
+                             "search_end_reason": self.search_end,
                              "delivered": sum(1 for v in sv if v["status"] == "DELIVERED"),
                              "kits_left": sum(d["kits_left"] for d in self.drones.values()),
                              "kits_total": kits_total,

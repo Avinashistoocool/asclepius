@@ -20,6 +20,8 @@ from .core import JOURNALED, Core
 log = logging.getLogger("brahma")
 PUBLISH_HZ = 5.0
 FSYNC_S = 1.0
+TAKEOFF_WAIT_S = 20.0      # a takeoff that has not climbed by then has failed (copter disarms on the ground)
+TAKEOFF_CLIMB_M = 3.0      # climbing past this lets the next start step (staging GOTO) go out
 
 
 class Journal:
@@ -63,7 +65,7 @@ class Brahma(bus.Worker):
 
     def setup(self) -> None:
         args = self.opts["args"]
-        self.core = Core(load_fleet(args.fleet))
+        self.core = Core(load_fleet(args.fleet), sim=bool(getattr(args, "sim", False)))
         jpath = Path(args.run_dir) / "journal.jsonl"
         replayed = Journal.replay(jpath)
         for ev in replayed:
@@ -81,6 +83,8 @@ class Brahma(bus.Worker):
         self._pub_rev = -1
         self._last_pub = 0.0
         self._last_tick = 0.0
+        for action in self.core.recover_actions() if replayed else []:
+            self.execute(action)
 
     # ------------------------------------------------------------------ events
     def feed(self, ev: dict) -> None:
@@ -106,10 +110,26 @@ class Brahma(bus.Worker):
                 if not r.get("ok"):
                     ok, detail = False, f"{kind}: {r.get('detail', '')}"
                     break
+                if kind == "TAKEOFF" and not self.wait_climb(sysid, float(a["alt_m"])):
+                    # ArduCopter drops a GUIDED takeoff when a position target arrives first: it stays on the
+                    # ground and auto-disarms. Hold the next step (staging GOTO) until the climb is under way.
+                    ok, detail = False, "TAKEOFF: no climb"
+                    break
             self.results.put({"k": "result", "t": time.time(), "tag": tag, "sysid": sysid, "ok": ok,
                               "detail": detail})
 
         threading.Thread(target=run, daemon=True, name=f"seq-{sysid}-{tag}").start()
+
+    def wait_climb(self, sysid: int, alt_m: float, timeout_s: float = TAKEOFF_WAIT_S) -> bool:
+        """True once ``sysid`` is above half its takeoff altitude (or cancelled by RECALL/DONE)."""
+        end = time.monotonic() + timeout_s
+        while time.monotonic() < end:
+            if self.core.phase in ("RECALL", "DONE"):
+                return True
+            if (self.core.drones[sysid].get("alt_rel_m") or 0.0) >= min(TAKEOFF_CLIMB_M, alt_m / 2):
+                return True
+            time.sleep(0.2)
+        return False
 
     def on_cmd(self, req: dict) -> dict:
         self.core.reply = None

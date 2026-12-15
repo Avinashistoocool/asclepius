@@ -118,17 +118,27 @@ class Supervisor:
         self.kill(c, grace_s=0.0 if c.popen.poll() is not None else 2.0)
         delay = self.restart_delay(c)
         if c.fast_fails >= MAX_FAST_FAILS:
-            text = (f"{c.name} keeps failing ({why}); gave up after {c.fast_fails} quick restarts. "
-                    f"See {c.log_path}")
-            log.error(text)
-            self.pub.send(C.SYS_EVENT, level="ERROR", text=text, data={"proc": c.proc_name, "restarts": c.restarts})
-            self.failed = text
-            self.stop.set()
+            self.give_up(c, f"{c.name} keeps failing ({why}); gave up after {c.fast_fails} quick restarts. "
+                            f"See {c.log_path}")
             return
         c.next_restart = time.monotonic() + delay
         c.why = why
         if delay:
             log.warning("%s failed again (%s); restarting in %.0f s", c.name, why, delay)
+
+    def give_up(self, c: Child, text: str) -> None:
+        """Stop the whole stack with ``text``: ``c`` failed in a way a restart cannot fix."""
+        log.error(text)
+        self.pub.send(C.SYS_EVENT, level="ERROR", text=text, data={"proc": c.proc_name, "restarts": c.restarts})
+        self.failed = text
+        self.stop.set()
+
+    def on_exit(self, c: Child) -> None:
+        if c.popen.returncode == C.EXIT_NO_SITL:
+            self.give_up(c, "SITL not running / SANJEEVANI_MAVLINK not set: run "
+                            "scripts\\sitl.py start, then launch again")
+        else:
+            self.schedule_restart(c, f"exit code {c.popen.returncode}")
 
     def restart(self, c: Child) -> None:
         c.restarts += 1
@@ -210,7 +220,7 @@ class Supervisor:
                             self.restart(c)
                             spawned = True
                     elif c.popen.poll() is not None:
-                        self.schedule_restart(c, f"exit code {c.popen.returncode}")
+                        self.on_exit(c)
                     elif c.last_hb is not None and now - c.last_hb > HB_TIMEOUT_S:
                         self.schedule_restart(c, f"no heartbeat for {now - c.last_hb:.1f} s")
                     elif c.last_hb is None and now - c.t_start > FIRST_HB_GRACE_S:

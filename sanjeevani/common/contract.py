@@ -66,8 +66,12 @@ VIDEO_TYPES = ("walksnail-hd", "analog", "none")
 # Operator command API (annex 1180): these four and nothing else.
 COMMANDS = ("LOAD", "START", "ABORT", "RECALL")
 COMMANDS_AFTER_START = ("ABORT", "RECALL")
+# Optional search-end args on LOAD / START: stop searching once this many survivors are confirmed, unless the
+# operator marks the count uncertain (then search until the whole area is covered).
+SEARCH_ARGS = ("survivors_expected", "count_uncertain")
 
 # mav.cmd senders and their priority (lower wins). Nothing else may command a drone.
+EXIT_NO_SITL = 78   # Narada --sitl found no SITL to talk to: Vishnu stops the stack instead of restarting it
 MAV_CMD_PRIORITY = {"vishnu": 0, "brahma": 1, "dhanvantari": 2}
 MAV_CMD_KINDS = ("SET_MODE", "ARM", "TAKEOFF", "MISSION_UPLOAD", "MISSION_SET_CURRENT", "GOTO",
                  "POSITION_TARGET", "SERVO", "PARAM_SET", "RTL", "LAND")
@@ -89,7 +93,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 "pitch": _N, "yaw": _N, "pose_src": str, "gap_ms": _N},
     KALA_DELAY: {"sysid": int, "delay_ms": _N, "drift_ms": _N, "source": str},
     STATE_MISSION: {"phase": str, "preset": str, "t_start": _ON, "clock_s": _ON, "boundary": (list, type(None)),
-                    "warnings": list, "progress": dict},
+                    "warnings": list, "not_ready": list, "progress": dict},
     STATE_DRONES: {"drones": list},
     STATE_SURVIVORS: {"survivors": list},
     STATE_TASKS: {"tasks": list},
@@ -208,8 +212,16 @@ class Command:
             raise ContractError("LOAD needs args.boundary: [[lat, lon], ...] (>= 3 points)")
         if cmd == "LOAD" and len(args["boundary"]) < 3:
             raise ContractError("LOAD boundary needs at least 3 points")
-        if cmd != "LOAD" and args:
-            raise ContractError(f"{cmd} takes no arguments")
+        allowed = {"LOAD": {"boundary", *SEARCH_ARGS}, "START": set(SEARCH_ARGS)}.get(cmd, set())
+        extra = set(args) - allowed
+        if extra:
+            raise ContractError(f"{cmd} does not take {sorted(extra)}" if allowed else f"{cmd} takes no arguments")
+        n = args.get("survivors_expected")
+        if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n < 1):
+            raise ContractError("survivors_expected must be an integer >= 1")
+        u = args.get("count_uncertain")
+        if u is not None and not isinstance(u, bool):
+            raise ContractError("count_uncertain must be true or false")
         return cls(cmd, args, str(d.get("req_id") or ""), str(d.get("operator") or "sanjaya"))
 
 

@@ -10,6 +10,7 @@ import pytest
 import zmq
 
 from sanjeevani.common import bus, cli, proc
+from sanjeevani.common import contract as C
 from sanjeevani.vishnu import __main__ as vishnu
 
 
@@ -89,6 +90,19 @@ def test_restart_backoff_and_give_up(tmp_path, monkeypatch):
     assert c.fast_fails == 7
     c.uptime = vishnu.STABLE_S + 1                           # ran fine for a while: no backoff again
     assert sup.restart_delay(c) == 0.0 and c.fast_fails == 0
+
+
+def test_no_restart_when_sitl_not_running(tmp_path, monkeypatch):
+    monkeypatch.setenv("SANJEEVANI_RUN_TOKEN", "t")
+    sup = vishnu.Supervisor(argparse.Namespace(run_dir=str(tmp_path), web_port=0), ("narada",))
+    sent = []
+    sup.pub = type("P", (), {"send": lambda self, *a, **k: sent.append(k)})()
+    c = sup.children["narada"]
+    c.popen = subprocess.Popen([sys.executable, "-c", f"raise SystemExit({C.EXIT_NO_SITL})"])
+    c.popen.wait(10)
+    sup.on_exit(c)
+    assert sup.stop.is_set() and c.next_restart is None and c.restarts == 0
+    assert "SITL not running" in sup.failed and sent[0]["level"] == "ERROR"
 
 
 def test_is_stack_process():

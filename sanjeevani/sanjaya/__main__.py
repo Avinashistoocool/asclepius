@@ -54,7 +54,7 @@ class Sanjaya(bus.Worker):
         with self.lock:
             if topic == C.STATE_MISSION:
                 self.cache["mission"] = {k: msg[k] for k in ("phase", "preset", "t_start", "clock_s", "boundary",
-                                                             "warnings", "progress")}
+                                                             "warnings", "not_ready", "progress")}
             elif topic == C.STATE_DRONES:
                 self.cache["drones"] = msg["drones"]
             elif topic == C.STATE_SURVIVORS:
