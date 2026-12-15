@@ -714,11 +714,18 @@
     const s = Math.max(0, Math.floor(m.clock_s));
     return "T+" + String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
   }
+  const SEARCH_END = { target: "search done: survivor count reached", coverage: "search done: full area covered" };
+  let lastWhy;
   function renderTop() {
     const m = S.mission, ph = m ? m.phase : null;
     const label = !online ? "OFFLINE" : ph || "WAITING";
     $("phase-box").dataset.phase = online ? ph || "OFFLINE" : "OFFLINE";
     $("phase").textContent = label;
+    const why = m && m.search_end_reason, whyTxt = why ? (SEARCH_END[why] || "search ended: " + why) : "";
+    $("phase-why").textContent = whyTxt;
+    $("phase-why").classList.toggle("hidden", !whyTxt || !(ph === "DELIVER" || ph === "RECALL" || ph === "DONE"));
+    if (why && why !== lastWhy) { if (lastWhy !== undefined) toast(whyTxt.charAt(0).toUpperCase() + whyTxt.slice(1)); }
+    lastWhy = why;
     $("preset").textContent = S.fleet.preset + " · " + S.fleet.drones.length + " drones";
     const pi = PHASES.indexOf(ph);
     document.querySelectorAll("#stepper li").forEach((li) => {
@@ -798,6 +805,10 @@
     try {
       const r = await fetch("/api/state", { cache: "no-store" });
       S = await r.json(); online = true;
+      const mp = S.mission && S.mission.progress;
+      if (mp) ["survivors_expected", "count_uncertain", "search_end_reason"].forEach((k) => {
+        if (S.mission[k] == null && mp[k] != null) S.mission[k] = mp[k];
+      });
       $("offline").classList.add("hidden");
       render();
     } catch (e) {

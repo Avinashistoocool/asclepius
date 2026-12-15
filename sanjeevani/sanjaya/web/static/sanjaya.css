@@ -474,3 +474,5 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   #dock { grid-template-columns: minmax(220px, 0.9fr) minmax(300px, 1.4fr) 330px; }
 }
 @media (max-height: 820px) { :root { --dock-h: 170px; } .stepper { margin-bottom: 8px; } }
+
+.phase-why { margin-left: 8px; font-size: 11px; letter-spacing: .04em; text-transform: none; color: var(--dim); font-weight: 500; }
