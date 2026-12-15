@@ -1,0 +1,29 @@
+# SANJEEVANI fleet preset 5+3 on ArduPilot SITL: 8 copters from `python scripts/sitl.py start -n 8`.
+# Same roles and kits as 5p3.yaml (S1-S5 scouts, D1-D3 deliverers, 10 kits); one radio per drone like the
+# hardware, here SITL SERIAL1 on tcp 5762 + 10*i (sysid i+1). Run with --sitl (real MAVLink, simulated video).
+# SANJEEVANI_MAVLINK overrides the ports without editing this file.
+preset: "sitl-5+3"
+mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
+gcs:
+  gpu: cpu
+  radios:
+    - {id: r1, port: "tcp:127.0.0.1:5762", baud: 57600}
+    - {id: r2, port: "tcp:127.0.0.1:5772", baud: 57600}
+    - {id: r3, port: "tcp:127.0.0.1:5782", baud: 57600}
+    - {id: r4, port: "tcp:127.0.0.1:5792", baud: 57600}
+    - {id: r5, port: "tcp:127.0.0.1:5802", baud: 57600}
+    - {id: r6, port: "tcp:127.0.0.1:5812", baud: 57600}
+    - {id: r7, port: "tcp:127.0.0.1:5822", baud: 57600}
+    - {id: r8, port: "tcp:127.0.0.1:5832", baud: 57600}
+video: {band_mhz: 10}
+bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
+bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
+drones:
+  - {name: S1, sysid: 1, radio: r1, role: scout,     kits: 1, bays: [*bay1],        video: {type: walksnail-hd, channel: 1, capture: "sim://s1"}}
+  - {name: S2, sysid: 2, radio: r2, role: scout,     kits: 1, bays: [*bay1],        video: {type: walksnail-hd, channel: 2, capture: "sim://s2"}}
+  - {name: S3, sysid: 3, radio: r3, role: scout,     kits: 1, bays: [*bay1],        video: {type: walksnail-hd, channel: 3, capture: "sim://s3"}}
+  - {name: S4, sysid: 4, radio: r4, role: scout,     kits: 1, bays: [*bay1],        video: {type: walksnail-hd, channel: 4, capture: "sim://s4"}}
+  - {name: S5, sysid: 5, radio: r5, role: scout,     kits: 1, bays: [*bay1],        video: {type: walksnail-hd, channel: 5, capture: "sim://s5"}}
+  - {name: D1, sysid: 6, radio: r6, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: "sim://d1"}}
+  - {name: D2, sysid: 7, radio: r7, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: "sim://d2"}}
+  - {name: D3, sysid: 8, radio: r8, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: "sim://d3"}}

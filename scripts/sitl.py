@@ -71,8 +71,13 @@ def port(i: int) -> int:
     return 5762 + 10 * i
 
 
-def endpoints(n: int) -> str:
-    return ",".join(f"r{i + 1}=tcp:127.0.0.1:{port(i)}" for i in range(n))
+def endpoints(n: int, base: int = 0) -> str:
+    return ",".join(f"r{i + 1}=tcp:127.0.0.1:{port(base + i)}" for i in range(n))
+
+
+def preset(n: int) -> str:
+    """The SITL fleet preset matching ``n`` copters (sysid i+1 on radio r{i+1})."""
+    return {8: "config/presets/sitl-5p3.yaml"}.get(n, "config/presets/sitl.yaml")
 
 
 def _load_pids() -> list[dict]:
@@ -105,36 +110,37 @@ def _spawn(cmd: list[str], wd: Path, log) -> subprocess.Popen:
         return subprocess.Popen(cmd, creationflags=base, **kw)
 
 
-def start(n: int, speedup: float, wipe: bool, home: tuple[float, ...]) -> None:
+def start(n: int, speedup: float, wipe: bool, home: tuple[float, ...], base: int = 0) -> None:
     running = [p for p in _load_pids() if _alive(p["pid"])]
     if running:
         sys.exit(f"SITL already running (PIDs {[p['pid'] for p in running]}); run 'stop' first")
     exe = download()
     procs = []
     for i in range(n):
-        wd = RUN / f"i{i}"
+        wd = RUN / f"i{base + i}"
         wd.mkdir(parents=True, exist_ok=True)
         parm = wd / "sanjeevani.parm"
         parm.write_text("".join(f"{k} {v}\n" for k, v in {**SITL_PARAMS, "SYSID_THISMAV": i + 1}.items()))
         lat = home[0] + i * 5e-5
-        cmd = [str(exe), "-M", "quad", "-I", str(i), "--sysid", str(i + 1), "-s", f"{speedup:g}",
+        k = base + i   # SITL instance: ports 5760+10*k, so --instance-base keeps a second set off the first
+        cmd = [str(exe), "-M", "quad", "-I", str(k), "--sysid", str(i + 1), "-s", f"{speedup:g}",
                "--home", f"{lat:.7f},{home[1]:.7f},{home[2]:g},{home[3]:g}",
-               "--defaults", f"{BIN / 'copter.parm'},{parm}", "--serial0", f"udpclient:127.0.0.1:{14550 + 10 * i}"]
+               "--defaults", f"{BIN / 'copter.parm'},{parm}", "--serial0", f"udpclient:127.0.0.1:{14550 + 10 * k}"]
         if wipe:
             cmd.append("-w")
         log = open(wd / "sitl.log", "w")
         p = _spawn(cmd, wd, log)
-        procs.append({"pid": p.pid, "instance": i, "sysid": i + 1, "port": port(i)})
-        print(f"  copter {i + 1}: PID {p.pid}  tcp:127.0.0.1:{port(i)}  log {wd / 'sitl.log'}")
+        procs.append({"pid": p.pid, "instance": k, "sysid": i + 1, "port": port(k)})
+        print(f"  copter {i + 1}: PID {p.pid}  sysid {i + 1}  tcp:127.0.0.1:{port(k)}  log {wd / 'sitl.log'}")
     PIDS.write_text(json.dumps(procs, indent=1))
     time.sleep(1.0)
     dead = [p for p in procs if not _alive(p["pid"])]
     if dead:
         sys.exit(f"SITL instance(s) exited at once: {dead}; see the sitl.log files")
-    mav = endpoints(n)
+    mav = endpoints(n, base)
     print("\nSANJEEVANI_MAVLINK=" + mav)
     print(f'PowerShell:  $env:SANJEEVANI_MAVLINK = "{mav}"')
-    print("Then:        python -m sanjeevani --fleet config/presets/sitl.yaml --sitl")
+    print(f"Then:        python -m sanjeevani --fleet {preset(n)} --sitl")
 
 
 def stop() -> None:
@@ -168,20 +174,24 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--speedup", type=float, default=1.0)
     s.add_argument("--wipe", action="store_true", help="wipe each instance's saved parameters (eeprom.bin)")
     s.add_argument("--home", default=",".join(f"{v:g}" for v in HOME), help="lat,lon,alt,heading of copter 1")
+    s.add_argument("--instance-base", type=int, default=0,
+                   help="first SITL instance number (ports 5762+10*k); use e.g. 20 to run beside another SITL set")
     sub.add_parser("stop", help="stop the copters this script started")
     sub.add_parser("status")
-    sub.add_parser("env", help="print the SANJEEVANI_MAVLINK value").add_argument("-n", type=int, default=2)
+    e = sub.add_parser("env", help="print the SANJEEVANI_MAVLINK value")
+    e.add_argument("-n", type=int, default=2)
+    e.add_argument("--instance-base", type=int, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "download":
         download(a.channel.replace("''", ""), a.force)
     elif a.cmd == "start":
-        start(a.n, a.speedup, a.wipe, tuple(float(v) for v in a.home.split(",")))
+        start(a.n, a.speedup, a.wipe, tuple(float(v) for v in a.home.split(",")), a.instance_base)
     elif a.cmd == "stop":
         stop()
     elif a.cmd == "status":
         status()
     else:
-        print(endpoints(a.n))
+        print(endpoints(a.n, a.instance_base))
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 import threading
 import time
 
@@ -21,6 +22,8 @@ FAST_MSGS = {"GLOBAL_POSITION_INT": 10.0, "ATTITUDE": 10.0}   # C1
 SLOW_MSGS = {"SYS_STATUS": 2.0, "BATTERY_STATUS": 2.0, "GPS_RAW_INT": 2.0, "MISSION_CURRENT": 2.0,
              "VFR_HUD": 2.0, "EKF_STATUS_REPORT": 2.0}
 ACK_TIMEOUT_S = 1.0
+RECONNECT_S = 1.0       # retry period for a radio that is unplugged or refuses the connection
+LINK_LOST_S = 3.0       # no message from a drone for this long: commands to it fail at once
 MODES = mavutil.mode_mapping_byname(mavutil.mavlink.MAV_TYPE_QUADROTOR)
 MODE_NAMES = {v: k for k, v in MODES.items()}
 
@@ -36,68 +39,165 @@ def _endpoints(fleet) -> dict[str, tuple[str, int]]:
     return out
 
 
+NO_SITL = "SITL not running / SANJEEVANI_MAVLINK not set: run scripts\\sitl.py start"
+
+
+def sitl_problem(fleet, timeout_s: float = 1.0) -> str | None:
+    """For ``--sitl``: why Narada cannot reach any SITL copter, or None.
+
+    Every endpoint must be a network one (a COM port means the preset is a hardware one and SANJEEVANI_MAVLINK
+    is not set), and at least one tcp endpoint must accept a connection. Copters that are down while others are
+    up are only warned about: their radio keeps retrying on its own.
+    """
+    eps = _endpoints(fleet)
+    serial = sorted(rid for rid, (dev, _b) in eps.items() if not dev.startswith(("tcp:", "udp")))
+    if serial:
+        return f"{NO_SITL} (radios {', '.join(serial)} point at serial ports)"
+    tcp = {rid: dev for rid, (dev, _b) in eps.items() if dev.startswith("tcp:")}
+    refused = []
+    for rid, dev in tcp.items():
+        host, port = dev[4:].rsplit(":", 1)
+        try:
+            socket.create_connection((host, int(port)), timeout=timeout_s).close()
+        except OSError:
+            refused.append(f"{rid}={dev}")
+    if tcp and len(refused) == len(tcp):
+        return f"{NO_SITL} (nothing listening on {', '.join(refused)})"
+    if refused:
+        log.warning("SITL endpoints not answering yet: %s", ", ".join(refused))
+    return None
+
+
 class Radio:
-    def __init__(self, rid: str, device: str, baud: int, sysids: set[int]):
-        self.rid, self.sysids = rid, sysids
-        self.conn = mavutil.mavlink_connection(device, baud=baud, source_system=GCS_SYSID, source_component=190,
-                                               autoreconnect=True)
+    """One telemetry radio (one USB port or one SITL socket) with its own rx thread.
+
+    Radios are independent: the link is opened, read and reopened inside this radio's thread, so a radio that is
+    unplugged, never plugged in, or whose drone is out of range never blocks the others or Narada's main loop.
+    """
+
+    def __init__(self, rid: str, device: str, baud: int, sysids: set[int], connect=None):
+        self.rid, self.device, self.sysids = rid, device, sysids
+        self._connect = connect or (lambda: mavutil.mavlink_connection(
+            device, baud=baud, source_system=GCS_SYSID, source_component=190, autoreconnect=True, retries=0))
+        self.conn = None
+        self.up = threading.Event()
         self.lock = threading.Lock()
+        self.tx = threading.Lock()             # pymavlink's sender is not thread safe (rx thread sends heartbeats)
         self.queue: list[tuple[int, str, dict]] = []
         self.waiters: list[tuple[set[str], int, threading.Event, list]] = []
+        self.last_rx: dict[int, float] = {}    # sysid -> monotonic time of its last message
         self.stop = threading.Event()
         self.rates_set: set[int] = set()
+        self._last_hb = 0.0
         self.thread = threading.Thread(target=self._rx, daemon=True, name=f"rx-{rid}")
         self.thread.start()
 
     def _rx(self) -> None:
-        last_hb = 0.0
+        warned = False
         while not self.stop.is_set():
-            now = time.monotonic()
-            if now - last_hb > 1.0:
-                last_hb = now
-                self.conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID,
-                                             0, 0, 0)
-            m = self.conn.recv_match(blocking=True, timeout=0.1)
-            if m is None or m.get_type() == "BAD_DATA":
-                continue
-            s = m.get_srcSystem()
-            if s not in self.sysids or m.get_srcComponent() != 1:
-                continue
-            name, data = m.get_type(), m.to_dict()
-            data.pop("mavpackettype", None)
-            if name == "HEARTBEAT":
-                data = {"mode": MODE_NAMES.get(m.custom_mode, str(m.custom_mode)),
-                        "armed": bool(m.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED),
-                        "system_status": m.system_status}
-                if s not in self.rates_set:
-                    self.rates_set.add(s)
-                    self._set_rates(s)
-            with self.lock:
-                self.queue.append((s, name, data))
-                for types, sid, ev, box in self.waiters:
-                    if sid == s and name in types and not ev.is_set():
-                        box.append(m)
-                        ev.set()
+            if self.conn is None:
+                try:
+                    conn = self._connect()
+                except Exception as exc:  # noqa: BLE001 - absent COM port, refused socket, driver error
+                    if not warned:
+                        log.warning("radio %s (%s) not connected: %s; retrying every %.0f s", self.rid, self.device,
+                                    exc, RECONNECT_S)
+                        warned = True
+                    self.stop.wait(RECONNECT_S)
+                    continue
+                with self.tx:
+                    self.conn = conn
+                self.rates_set.clear()      # re-request stream rates after any reconnect
+                self.up.set()
+                warned = False
+                log.info("radio %s connected (%s)", self.rid, self.device)
+            try:
+                self._pump()
+            except Exception as exc:  # noqa: BLE001 - unplugged USB radio, SITL closed the socket
+                log.warning("radio %s (%s) dropped: %s; reconnecting", self.rid, self.device, exc)
+                self._drop()
+
+    def _drop(self) -> None:
+        self.up.clear()
+        with self.tx:
+            conn, self.conn = self.conn, None
+        try:
+            if conn is not None:
+                conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+        self.stop.wait(RECONNECT_S)
+
+    def _pump(self) -> None:
+        now = time.monotonic()
+        if now - self._last_hb > 1.0:
+            self._last_hb = now
+            self.send(lambda c: c.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS,
+                                                     mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0))
+        m = self.conn.recv_match(blocking=True, timeout=0.1)
+        if m is None or m.get_type() == "BAD_DATA":
+            return
+        s = m.get_srcSystem()
+        if s not in self.sysids or m.get_srcComponent() != 1:
+            return
+        self.last_rx[s] = time.monotonic()
+        name, data = m.get_type(), m.to_dict()
+        data.pop("mavpackettype", None)
+        if name == "HEARTBEAT":
+            data = {"mode": MODE_NAMES.get(m.custom_mode, str(m.custom_mode)),
+                    "armed": bool(m.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED),
+                    "system_status": m.system_status}
+            if s not in self.rates_set:
+                self.rates_set.add(s)
+                self._set_rates(s)
+        with self.lock:
+            self.queue.append((s, name, data))
+            for types, sid, ev, box in self.waiters:
+                if sid == s and name in types and not ev.is_set():
+                    box.append(m)
+                    ev.set()
+
+    def send(self, fn) -> bool:
+        """Run ``fn(conn)`` under the tx lock; False when the radio is down (the caller fails fast)."""
+        with self.tx:
+            if self.conn is None:
+                return False
+            fn(self.conn)
+            return True
+
+    def link_problem(self, sysid: int) -> str | None:
+        """Why a command to ``sysid`` cannot succeed right now, without waiting for an ACK timeout."""
+        if not self.up.is_set():
+            return f"radio {self.rid} down"
+        t = self.last_rx.get(sysid)
+        if t is None or time.monotonic() - t > LINK_LOST_S:
+            return f"no telemetry from sysid {sysid}"
+        return None
 
     def _set_rates(self, s: int) -> None:
         for name, hz in {**FAST_MSGS, **SLOW_MSGS}.items():
             mid = getattr(mavutil.mavlink, f"MAVLINK_MSG_ID_{name}")
-            self.conn.mav.command_long_send(s, 1, mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, mid,
-                                            int(1e6 / hz), 0, 0, 0, 0, 0)
+            self.send(lambda c, mid=mid, hz=hz: c.mav.command_long_send(
+                s, 1, mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, mid, int(1e6 / hz), 0, 0, 0, 0, 0))
 
     def drain(self) -> list[tuple[int, str, dict]]:
         with self.lock:
             out, self.queue = self.queue, []
         return out
 
-    def wait(self, sysid: int, types: set[str], send, timeout: float = ACK_TIMEOUT_S):
+    def wait(self, sysid: int, types: set[str], send, timeout: float = ACK_TIMEOUT_S, alive=None):
         ev, box = threading.Event(), []
         entry = (types, sysid, ev, box)
         with self.lock:
             self.waiters.append(entry)
         try:
-            send()
-            ev.wait(timeout)
+            if not self.send(lambda _c: send()):
+                return None
+            deadline = time.monotonic() + timeout
+            while not ev.is_set() and (left := deadline - time.monotonic()) > 0:
+                ev.wait(min(left, 0.1))
+                if alive:
+                    alive()   # keep Narada's heartbeat going: a mission upload can block for seconds
             return box[0] if box else None
         finally:
             with self.lock:
@@ -106,11 +206,15 @@ class Radio:
     def close(self) -> None:
         self.stop.set()
         self.thread.join(1.0)
-        self.conn.close()
+        with self.tx:
+            conn, self.conn = self.conn, None
+        if conn is not None:
+            conn.close()
 
 
 class MavLink:
-    def __init__(self, fleet):
+    def __init__(self, fleet, alive=None):
+        self.alive = alive
         eps = _endpoints(fleet)
         self.radios: dict[str, Radio] = {}
         self.by_sysid: dict[int, Radio] = {}
@@ -145,7 +249,7 @@ class MavLink:
     # ------------------------------------------------------------------ commands
     def _long(self, r: Radio, s: int, cmd: int, *p: float) -> tuple[bool, str]:
         p = list(p) + [0.0] * (7 - len(p))
-        ack = r.wait(s, {"COMMAND_ACK"}, lambda: r.conn.mav.command_long_send(s, 1, cmd, 0, *p))
+        ack = r.wait(s, {"COMMAND_ACK"}, lambda: r.conn.mav.command_long_send(s, 1, cmd, 0, *p), alive=self.alive)
         if ack is None:
             return False, "no COMMAND_ACK"
         if ack.command != cmd:
@@ -157,6 +261,9 @@ class MavLink:
         r = self.by_sysid.get(sysid)
         if r is None:
             return False, f"no drone {sysid}"
+        problem = r.link_problem(sysid)
+        if problem:
+            return False, problem   # fail now: waiting out ACK timeouts would stall every other radio's commands
         L = mavutil.mavlink
         if kind == "SET_MODE":
             mode = str(a["mode"]).upper()
@@ -177,14 +284,16 @@ class MavLink:
             return self._long(r, sysid, L.MAV_CMD_DO_SET_MISSION_CURRENT, int(a["seq"]))
         if kind in ("GOTO", "POSITION_TARGET"):
             mask = 0b0000111111111000  # position only
-            r.conn.mav.set_position_target_global_int_send(
+            sent = r.send(lambda c: c.mav.set_position_target_global_int_send(
                 0, sysid, 1, L.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mask, int(float(a["lat"]) * 1e7),
-                int(float(a["lon"]) * 1e7), float(a["alt_m"]), 0, 0, 0, 0, 0, 0, 0, 0)
+                int(float(a["lon"]) * 1e7), float(a["alt_m"]), 0, 0, 0, 0, 0, 0, 0, 0))
+            if not sent:
+                return False, f"radio {r.rid} down"
             return True, "sent"  # no ACK in MAVLink for position targets; progress is seen in telemetry
         if kind == "PARAM_SET":
             name, value = str(a["name"]), float(a["value"])
             got = r.wait(sysid, {"PARAM_VALUE"}, lambda: r.conn.mav.param_set_send(
-                sysid, 1, name.encode(), value, L.MAV_PARAM_TYPE_REAL32))
+                sysid, 1, name.encode(), value, L.MAV_PARAM_TYPE_REAL32), alive=self.alive)
             if got is None or got.param_id.rstrip("\x00") != name:
                 return False, "no PARAM_VALUE echo"
             ok = abs(got.param_value - value) < 1e-3
@@ -202,7 +311,7 @@ class MavLink:
         full = [home] + takeoff + list(items)       # seq 0 is home on ArduPilot
         n = len(full)
         sent = r.wait(s, {"MISSION_REQUEST", "MISSION_REQUEST_INT", "MISSION_ACK"},
-                      lambda: r.conn.mav.mission_count_send(s, 1, n, 0))
+                      lambda: r.conn.mav.mission_count_send(s, 1, n, 0), alive=self.alive)
         deadline = time.monotonic() + 10.0
         while sent is not None and time.monotonic() < deadline:
             if sent.get_type() == "MISSION_ACK":
@@ -215,7 +324,7 @@ class MavLink:
                 r.conn.mav.mission_item_int_send(s, 1, seq, L.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, cmd, 0, 1,
                                                  0, 0, 0, 0, int(float(it["lat"]) * 1e7), int(float(it["lon"]) * 1e7),
                                                  float(it.get("alt_m", 0)), 0)
-            sent = r.wait(s, {"MISSION_REQUEST", "MISSION_REQUEST_INT", "MISSION_ACK"}, send)
+            sent = r.wait(s, {"MISSION_REQUEST", "MISSION_REQUEST_INT", "MISSION_ACK"}, send, alive=self.alive)
         return False, "mission upload timeout"
 
     def close(self) -> None:

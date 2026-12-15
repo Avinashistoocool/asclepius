@@ -150,7 +150,16 @@ python -m sanjeevani --fleet config/presets/sitl.yaml --sitl
 python scripts\sitl.py status           # running instances; `env` prints the SANJEEVANI_MAVLINK string
 python scripts\sitl.py stop             # stops the copters started by `start`
 python -m sanjeevani stop               # stops the stack if its terminal was killed instead of Ctrl+C
+
+# full 5+3 fleet: 8 copters (SYSID 1-8 on tcp 5762..5832), roles and kits as config/presets/5p3.yaml
+python scripts\sitl.py start -n 8       # prints the 8-endpoint SANJEEVANI_MAVLINK line; set it, then:
+python -m sanjeevani --fleet config/presets/sitl-5p3.yaml --sitl
 ```
+
+If SITL is not running (or `SANJEEVANI_MAVLINK` points at a closed port, or the preset uses COM ports),
+`--sitl` stops once with "SITL not running / SANJEEVANI_MAVLINK not set: run scripts\sitl.py start" instead
+of restarting Narada. `config/presets/sitl.yaml` is 1 scout + 1 deliverer (the deliverer drops while the scout
+keeps searching). `start --instance-base 20` runs a second SITL set on other ports (5962...) beside the first.
 
 A full mission works: preflight params, mission upload, arm, takeoff, AUTO search, detection, kit drop
 (servo 9/10), RTL and landing. Mission Planner or QGroundControl can watch on UDP 14550 / 14560 (each

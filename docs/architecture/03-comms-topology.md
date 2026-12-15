@@ -17,7 +17,7 @@ flowchart TB
     CAP["8 × USB capture<br/>5 HDMI + 3 analog"]
     VRX["5 × Walksnail VRX<br/>one per scout"]
     ARX["3 × analog 5.8 GHz RX<br/>one per deliverer"]
-    GTEL["MAVLink ground radio<br/>multipoint, SYSID 1–8"]
+    GTEL["MAVLink ground radios<br/>one per drone on a USB hub, SYSID 1–8"]
     BASE["RTK base [+BOM]"]
     RCTX["RC transmitter<br/>safety pilot"]
   end
@@ -39,7 +39,7 @@ flowchart TB
 
 | Link | Carries | Rate per drone | Notes |
 |---|---|---|---|
-| MAVLink telemetry (primary C2), owned by **Narada** | **Up:** `GLOBAL_POSITION_INT` + `ATTITUDE` at **10 Hz**; `SYS_STATUS`, `BATTERY_STATUS`, `GPS_RAW_INT`, `MISSION_CURRENT` at **2 Hz**; heartbeat. **Down:** mission upload, GUIDED position targets, `DO_SET_SERVO`, RTL / LAND, optional RTCM | ~5–8 kbps | Recommended: one multipoint network, one ground USB port, `SYSID` from the fleet YAML (1–5 scouts, 6–8 deliverers). Point-to-point pairs are also supported (`gcs.radios[]`). |
+| MAVLink telemetry (primary C2), owned by **Narada** | **Up:** `GLOBAL_POSITION_INT` + `ATTITUDE` at **10 Hz**; `SYS_STATUS`, `BATTERY_STATUS`, `GPS_RAW_INT`, `MISSION_CURRENT` at **2 Hz**; heartbeat. **Down:** mission upload, GUIDED position targets, `DO_SET_SERVO`, RTL / LAND, optional RTCM | ~5–8 kbps | One point-to-point radio pair per drone (different `NETID` per pair), each ground radio on its own USB port through a hub, one `gcs.radios[]` entry each; `SYSID` from the fleet YAML (1–5 scouts, 6–8 deliverers). Narada runs each radio on its own thread and reconnects it on its own, so one radio dropping does not stall the others. |
 | Walksnail video (× 5, scouts) | 720p H.265 from the **Walksnail Avatar Ascent Lite** | 10 MHz channel each | The Ascent band is 5.725–5.829 GHz: 3 channels at 20 MHz, **5 may fit at 10 MHz** (bench test, ARCHITECTURE.md §6.1) |
 | Analog video (× 3, deliverers) | Composite PAL/NTSC | ~20 MHz each | Channels outside the Walksnail band; licence check for any below 5.725 GHz (§6.1) |
 | RC | Stick inputs for the safety pilot | — | Never used during the mission (−50). The **RC failsafe is enabled** (`FS_THR_ENABLE`) so a dead safety link is handled by the FC. |

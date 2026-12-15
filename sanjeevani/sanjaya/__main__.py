@@ -23,7 +23,7 @@ log = logging.getLogger("sanjaya")
 EVENT_KEEP = 200
 VIDEO_STALE_S = 3.0
 DET_KEEP_S = 1.5
-OPTIONAL_MISSION_KEYS = ("not_ready", "survivors_expected", "count_uncertain")
+OPTIONAL_MISSION_KEYS = ("survivors_expected", "count_uncertain")
 
 
 class Sanjaya(bus.Worker):
@@ -55,7 +55,7 @@ class Sanjaya(bus.Worker):
         with self.lock:
             if topic == C.STATE_MISSION:
                 self.cache["mission"] = {k: msg[k] for k in ("phase", "preset", "t_start", "clock_s", "boundary",
-                                                             "warnings", "progress")}
+                                                             "warnings", "not_ready", "progress")}
                 for k in OPTIONAL_MISSION_KEYS:  # newer Brahma fields; the UI degrades when absent
                     if k in msg:
                         self.cache["mission"][k] = msg[k]

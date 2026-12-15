@@ -2,13 +2,20 @@
 # Re-check the 2-kit AUW against the weight budget in docs/architecture/ARCHITECTURE.md before choosing this.
 preset: "3+2"
 mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
-gcs: {gpu: cuda:0, radios: [{id: r1, port: COM5, baud: 57600}]}
+gcs:
+  gpu: cuda:0
+  radios:   # one telemetry radio per drone on a USB hub (placeholder COM ports: set them from Device Manager)
+    - {id: r1, port: COM5, baud: 57600}
+    - {id: r2, port: COM6, baud: 57600}
+    - {id: r3, port: COM7, baud: 57600}
+    - {id: r4, port: COM8, baud: 57600}
+    - {id: r5, port: COM9, baud: 57600}
 video: {band_mhz: 10}
 bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
 bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
 drones:
   - {name: H1, sysid: 1, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 1, capture: "video=USB Video"}}
-  - {name: H2, sysid: 2, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
-  - {name: H3, sysid: 3, radio: r1, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
-  - {name: D1, sysid: 4, radio: r1, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
-  - {name: D2, sysid: 5, radio: r1, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
+  - {name: H2, sysid: 2, radio: r2, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
+  - {name: H3, sysid: 3, radio: r3, role: hunter-dropper, kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
+  - {name: D1, sysid: 4, radio: r4, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
+  - {name: D2, sysid: 5, radio: r5, role: deliverer,      kits: 2, bays: [*bay1, *bay2], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}

@@ -64,7 +64,7 @@ budget, ARCHITECTURE.md §9).
 frames with the same monotonic clock as they leave the driver.
 
 **Pose at frame time.** Position (`GLOBAL_POSITION_INT`), attitude (`ATTITUDE`) and AGL
-(`DISTANCE_SENSOR` or relative altitude) are streamed at **10 Hz** (C1: pose 10 Hz, everything else 2 Hz, to keep 8 drones inside one multipoint radio's bandwidth). Each is linearly interpolated
+(`DISTANCE_SENSOR` or relative altitude) are streamed at **10 Hz** (C1: pose 10 Hz, everything else 2 Hz, to leave each telemetry link headroom for commands and RTCM). Each is linearly interpolated
 (attitude with quaternion slerp) at `t_frame` from a 5 s ring buffer.
 
 **Drift check (in flight, three ways).**

@@ -4,17 +4,25 @@ preset: "5+3"
 mission: {max_survivors: 10, fence_margin_m: 3.5, keepout_m: 8.0}
 gcs:
   gpu: cuda:0
-  radios: [{id: r1, port: COM5, baud: 57600}]       # multipoint, or one entry per radio
+  radios:   # one telemetry radio per drone on a USB hub (placeholder COM ports: set them from Device Manager)
+    - {id: r1, port: COM5, baud: 57600}
+    - {id: r2, port: COM6, baud: 57600}
+    - {id: r3, port: COM7, baud: 57600}
+    - {id: r4, port: COM8, baud: 57600}
+    - {id: r5, port: COM9, baud: 57600}
+    - {id: r6, port: COM10, baud: 57600}
+    - {id: r7, port: COM11, baud: 57600}
+    - {id: r8, port: COM12, baud: 57600}
 video: {band_mhz: 10}
 bay1: &bay1 {servo: 9,  pwm_hold: 1100, pwm_release: 1900}
 bay2: &bay2 {servo: 10, pwm_hold: 1100, pwm_release: 1900}
 drones:
   # video.type: walksnail-hd | analog | none  (none raises a Rule 8.14 warning)
   - {name: S1, sysid: 1, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 1, capture: "video=USB Video"}}
-  - {name: S2, sysid: 2, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
-  - {name: S3, sysid: 3, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
-  - {name: S4, sysid: 4, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
-  - {name: S5, sysid: 5, radio: r1, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
-  - {name: D1, sysid: 6, radio: r1, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: "video=USB Video #6"}}
-  - {name: D2, sysid: 7, radio: r1, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: "video=USB Video #7"}}
-  - {name: D3, sysid: 8, radio: r1, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: "video=USB Video #8"}}
+  - {name: S2, sysid: 2, radio: r2, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 2, capture: "video=USB Video #2"}}
+  - {name: S3, sysid: 3, radio: r3, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 3, capture: "video=USB Video #3"}}
+  - {name: S4, sysid: 4, radio: r4, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 4, capture: "video=USB Video #4"}}
+  - {name: S5, sysid: 5, radio: r5, role: scout, kits: 1, bays: [*bay1], video: {type: walksnail-hd, channel: 5, capture: "video=USB Video #5"}}
+  - {name: D1, sysid: 6, radio: r6, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5658, capture: "video=USB Video #6"}}
+  - {name: D2, sysid: 7, radio: r7, role: deliverer, kits: 1, bays: [*bay1],        video: {type: analog, channel: 5695, capture: "video=USB Video #7"}}
+  - {name: D3, sysid: 8, radio: r8, role: deliverer, kits: 2, bays: [*bay1, *bay2], video: {type: analog, channel: 5880, capture: "video=USB Video #8"}}
