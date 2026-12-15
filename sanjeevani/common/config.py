@@ -31,7 +31,7 @@ class Radio(_Strict):
 
 class Gcs(_Strict):
     gpu: str = "cuda:0"
-    radios: list[Radio] = Field(min_length=1)
+    radios: list[Radio] = Field(min_length=2)
 
 
 class VideoBand(_Strict):
