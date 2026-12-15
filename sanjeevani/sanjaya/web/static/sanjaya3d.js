@@ -10,8 +10,10 @@
   let ok = false, visible = false, framed = false, el, renderer, scene, camera, origin = null, raf = 0;
   let groups = {}, drones = {}, trails = {}, labels = {}, sig = {}, followId = null, lastS = null, colorOf = {}, nameOf = {};
   // Orbit state (around `target`): distance, azimuth (around y), elevation (from horizon).
-  const cam = { target: null, dist: 300, az: -0.6, el: 0.75 };
+  const cam = { target: null, dist: 300, goal: 300, anchor: null, az: -0.6, el: 0.75 };
   let onFollowChange = null;
+  // Offline basemap draped on the ground: same /tiles/{layer} the 2D map uses.
+  let baseName = null, baseMeta = null, groundSize = 400, drapeKey = "", drapeSeq = 0;
 
   function enu(lat, lon, alt) {
     return new THREE.Vector3((lon - origin[1]) * D2R * R * Math.cos(origin[0] * D2R), alt || 0, -(lat - origin[0]) * D2R * R);
@@ -44,7 +46,7 @@
     cam.target = new THREE.Vector3();
     scene.add(new THREE.HemisphereLight(0xcff7f3, 0x1a2230, 1.1));
     const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(200, 400, 150); scene.add(sun);
-    ["ground", "area", "plan", "cov", "trails", "surv", "targets", "drones"].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
+    ["base", "ground", "area", "plan", "cov", "trails", "surv", "targets", "drones"].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
     bindControls();
     new ResizeObserver(resize).observe(el);
     ok = true;
@@ -63,35 +65,86 @@
   // ------------------------------------------------------------------ orbit / pan / zoom (mouse + touch-ish)
   function bindControls() {
     const cv = renderer.domElement;
-    let drag = null;
+    cv.style.touchAction = "none";
+    const pts = new Map();  // active pointers (mouse, pen or fingers)
+    let drag = null, pinch = null, padUntil = 0;
     cv.addEventListener("contextmenu", (e) => e.preventDefault());
+    const right = () => new THREE.Vector3(Math.cos(cam.az), 0, -Math.sin(cam.az));
+    const fwd = () => new THREE.Vector3(-Math.sin(cam.az), 0, -Math.cos(cam.az));
+    function pan(dx, dy) {
+      if (followId != null) setFollow(null);
+      const k = cam.dist / el.clientHeight * 1.1;
+      cam.target.addScaledVector(right(), -dx * k).addScaledVector(fwd(), dy * k);
+      cam.anchor = null; cam.goal = cam.dist;
+    }
+    function pinchState() {
+      const [a, b] = [...pts.values()];
+      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    }
     cv.addEventListener("pointerdown", (e) => {
-      drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
       cv.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) { drag = null; pinch = pinchState(); }
+      else if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
     });
     cv.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size >= 2) {  // two fingers: pinch = zoom toward the midpoint, move = pan
+        const p = pinchState();
+        zoomTo(cam.dist * pinch.d / p.d, p.mx, p.my, true);
+        pan(p.mx - pinch.mx, p.my - pinch.my);
+        pinch = p;
+        return;
+      }
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.x = e.clientX; drag.y = e.clientY;
-      if (drag.pan) {
-        if (followId != null) setFollow(null);
-        const k = cam.dist / el.clientHeight * 1.1;
-        const right = new THREE.Vector3(Math.cos(cam.az), 0, -Math.sin(cam.az));
-        const fwd = new THREE.Vector3(-Math.sin(cam.az), 0, -Math.cos(cam.az));
-        cam.target.addScaledVector(right, -dx * k).addScaledVector(fwd, dy * k);
-      } else {
+      if (drag.pan) pan(dx, dy);
+      else {
         cam.az -= dx * 0.006;
         cam.el = Math.max(0.05, Math.min(1.5, cam.el + dy * 0.006));
       }
     });
-    const end = () => (drag = null);
+    const end = (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 1) { const p = [...pts.values()][0]; drag = { x: p.x, y: p.y, pan: false }; }
+      if (!pts.size) drag = null;
+    };
     cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+    // Wheel: mouse notches zoom, ctrl+wheel (trackpad pinch in Chrome/Edge) zooms, two-finger trackpad scroll pans.
     cv.addEventListener("wheel", (e) => {
       e.preventDefault();
-      cam.dist = Math.max(15, Math.min(8000, cam.dist * Math.exp(e.deltaY * 0.0012)));
+      const px = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;
+      const dx = e.deltaX * px, dy = e.deltaY * px, now = performance.now();
+      if (e.ctrlKey) return zoomTo(cam.goal * Math.exp(dy * 0.01), e.clientX, e.clientY, true);
+      const pad = e.deltaMode === 0 && (dx !== 0 || dy % 1 !== 0 || Math.abs(dy) < 50);
+      if (pad || now < padUntil) { padUntil = now + 220; return pan(-dx, -dy); }
+      zoomTo(cam.goal * Math.exp(Math.sign(dy) * Math.min(1, Math.abs(dy) / 100) * 0.35), e.clientX, e.clientY, false);
     }, { passive: false });
   }
+  // Zoom toward the ground point under (cx, cy): the orbit target slides toward it as the camera closes in.
+  const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  function zoomTo(dist, cx, cy, now) {
+    dist = Math.max(15, Math.min(8000, dist));
+    let hit = null;
+    if (followId == null) {
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+      hit = ray.ray.intersectPlane(ground, new THREE.Vector3());
+    }
+    cam.anchor = hit; cam.goal = dist;
+    if (now) applyZoom(1);
+  }
+  function applyZoom(k) {
+    if (Math.abs(cam.goal - cam.dist) < 0.01) { cam.dist = cam.goal; return; }
+    const nd = cam.dist + (cam.goal - cam.dist) * k;
+    if (cam.anchor) cam.target.lerp(cam.anchor, 1 - nd / cam.dist);
+    cam.dist = nd;
+  }
   function placeCamera() {
+    applyZoom(0.3);
     if (followId != null && drones[followId]) cam.target.lerp(drones[followId].root.position.clone().setY(drones[followId].root.position.y * 0.5), 0.15);
     const c = Math.cos(cam.el);
     camera.position.set(cam.target.x + cam.dist * c * Math.sin(cam.az), cam.target.y + cam.dist * Math.sin(cam.el), cam.target.z + cam.dist * c * Math.cos(cam.az));
@@ -107,11 +160,11 @@
       const s = box.getSize(new THREE.Vector3());
       cam.dist = Math.max(80, Math.max(s.x, s.z) * 1.25);
     }
-    cam.az = -0.6; cam.el = 0.75;
+    cam.az = -0.6; cam.el = 0.75; cam.goal = cam.dist; cam.anchor = null;
   }
   function setFollow(id) {
     followId = id != null && drones[id] ? id : null;
-    if (followId != null) cam.dist = Math.min(cam.dist, 140);
+    if (followId != null) { cam.dist = Math.min(cam.dist, 140); cam.goal = cam.dist; cam.anchor = null; }
     if (onFollowChange) onFollowChange(followId);
   }
 
@@ -189,8 +242,9 @@
       const bx = new THREE.Box3().setFromPoints(pts), s = bx.getSize(new THREE.Vector3());
       size = Math.max(200, Math.ceil(Math.max(s.x, s.z) * 1.6 / 50) * 50);
     }
+    groundSize = size; drape();
     const gh = new THREE.GridHelper(size, size / 10, gridCol, gridCol);
-    gh.material.transparent = true; gh.material.opacity = 0.35;
+    gh.material.transparent = true; gh.material.opacity = baseName ? 0.12 : 0.35;
     groups.ground.add(gh);
     // North arrow on the ground.
     const n = new THREE.Mesh(new THREE.ConeGeometry(4, 12, 3), new THREE.MeshBasicMaterial({ color: css("--bad") }));
@@ -298,6 +352,64 @@
     });
   }
 
+  // ------------------------------------------------------------------ satellite drape
+  const lon2x = (lon, n) => (lon + 180) / 360 * n;
+  const lat2y = (lat, n) => (1 - Math.asinh(Math.tan(lat * D2R)) / Math.PI) / 2 * n;
+  const x2lon = (x, n) => x / n * 360 - 180;
+  const y2lat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) / D2R;
+  function drape() {
+    if (!ok || !origin) return;
+    const key = baseName ? [baseName, origin.join(","), groundSize, document.documentElement.dataset.theme].join("|") : "";
+    if (key === drapeKey) return;
+    drapeKey = key; clear(groups.base);
+    if (!baseName || !baseMeta) return;
+    const seq = ++drapeSeq;
+    // Ground square (+ margin) in lat/lon, then the deepest cached zoom whose tile mosaic stays <= 2048 px.
+    const half = groundSize * 0.75, dLat = half / (R * D2R), dLon = half / (R * D2R * Math.cos(origin[0] * D2R));
+    const n0 = origin[0] + dLat, s0 = origin[0] - dLat, w0 = origin[1] - dLon, e0 = origin[1] + dLon;
+    let z = Math.min(baseMeta.maxzoom, 19), x0, x1, y0, y1;
+    for (; z >= baseMeta.minzoom; z--) {
+      const n = Math.pow(2, z);
+      x0 = Math.floor(lon2x(w0, n)); x1 = Math.floor(lon2x(e0, n)); y0 = Math.floor(lat2y(n0, n)); y1 = Math.floor(lat2y(s0, n));
+      if ((x1 - x0 + 1) <= 8 && (y1 - y0 + 1) <= 8) break;
+    }
+    if (z < baseMeta.minzoom) return;
+    const nx = x1 - x0 + 1, ny = y1 - y0 + 1, T = 256;
+    const cv = document.createElement("canvas"); cv.width = nx * T; cv.height = ny * T;
+    const g = cv.getContext("2d");
+    g.fillStyle = css("--map-bg"); g.fillRect(0, 0, cv.width, cv.height);
+    const jobs = [];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      jobs.push(new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { g.drawImage(im, (x - x0) * T, (y - y0) * T, T, T); res(1); };
+        im.onerror = () => res(0);  // 204 / missing tile: leave the background
+        im.src = "/tiles/" + baseName + "/" + z + "/" + x + "/" + y;
+      }));
+    }
+    Promise.all(jobs).then((got) => {
+      if (seq !== drapeSeq || !got.some(Boolean)) return;
+      const n = Math.pow(2, z);
+      const nw = enu(y2lat(y0, n), x2lon(x0, n), 0), se = enu(y2lat(y1 + 1, n), x2lon(x1 + 1, n), 0);
+      const tex = new THREE.CanvasTexture(cv);
+      if ("colorSpace" in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
+      const sun = document.documentElement.dataset.theme === "sun";
+      const mat = new THREE.MeshBasicMaterial({ map: tex, depthWrite: false, color: sun ? 0xffffff : 0xb8b8b8 });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(se.x - nw.x, se.z - nw.z), mat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set((nw.x + se.x) / 2, -0.05, (nw.z + se.z) / 2);
+      plane.renderOrder = -1;
+      plane.userData.drape = { layer: baseName, z: z, tiles: got.filter(Boolean).length + "/" + got.length };
+      groups.base.add(plane);
+    });
+  }
+  function basemap(name, meta) {
+    baseName = name; baseMeta = meta;
+    sig.area = "";  // rebuild grid opacity
+    if (lastS && ok && origin) update(lastS, colorOf, nameOf); else drape();
+  }
+
   // ------------------------------------------------------------------ public
   function update(S, colors, names) {
     lastS = S; colorOf = colors || {}; nameOf = names || {};
@@ -337,6 +449,8 @@
     init: (c) => (el ? ok : init(c)),
     show: show, hide: hide, update: update, resetView: () => ok && resetView(), retheme: retheme,
     follow: (id) => ok && setFollow(id), following: () => followId,
-    onFollow: (fn) => (onFollowChange = fn), isVisible: () => visible,
+    onFollow: (fn) => (onFollowChange = fn), isVisible: () => visible, basemap: basemap,
+    camState: () => ({ dist: cam.dist, goal: cam.goal, az: cam.az, el: cam.el, follow: followId, target: cam.target ? cam.target.toArray() : null }),
+    drapeInfo: () => (groups.base && groups.base.children[0] ? groups.base.children[0].userData.drape : null),
   };
 })();

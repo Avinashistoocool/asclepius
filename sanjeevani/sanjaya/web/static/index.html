@@ -59,6 +59,12 @@
   <label id="t-kml" class="file-btn" title="Import KML (K)"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>KML</span><input type="file" id="kml" accept=".kml,application/vnd.google-earth.kml+xml"></label>
   <button id="t-fit" type="button" title="Fit map to mission (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Fit</span></button>
 </div>
+<div id="basemap" class="basemap glass" role="group" aria-label="Basemap (M)">
+  <span class="lbl">Map</span>
+  <button type="button" data-base="satellite" aria-pressed="false">Satellite</button>
+  <button type="button" data-base="streets" aria-pressed="false">Streets</button>
+  <button type="button" data-base="none" aria-pressed="false">None</button>
+</div>
 <div id="tools3d" class="map-tools tools3d glass hidden" role="toolbar" aria-label="3D tools">
   <button id="t3-reset" type="button" title="Reset view (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Reset</span></button>
   <label class="sel"><span class="lbl">Follow</span>
@@ -259,6 +265,7 @@
       <tr><td><kbd>Shift</kbd>+<kbd>A</kbd></td><td>Abort: land in place (asks to confirm)</td></tr>
       <tr><td><kbd>F</kbd></td><td>Fit map to mission / reset 3D view</td></tr>
       <tr><td><kbd>V</kbd></td><td>Switch between 2D map and 3D view</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Basemap: satellite / streets / none (offline tiles)</td></tr>
       <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Select drone 1–9 and centre on it (3D: follow it; <kbd>0</kbd> stops following)</td></tr>
       <tr><td><kbd>/</kbd></td><td>Search the event log</td></tr>
       <tr><td><kbd>T</kbd></td><td>Toggle sunlight (high-contrast) theme</td></tr>

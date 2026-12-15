@@ -23,3 +23,5 @@ wheelhouse/
 
 # ArduPilot SITL binaries and per-instance state (scripts/sitl.py)
 tools/sitl/
+data/tiles/
+data/ortho/

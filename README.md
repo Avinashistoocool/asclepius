@@ -154,7 +154,7 @@ run instead of starting fresh, for example
 | **START is greyed out** | The mission isn't READY | Read the NOT READY reasons ([section 5](#5-why-does-it-say-not-ready)). Most often LOAD wasn't finished (press LOAD a second time to close the boundary). |
 | **No telemetry**: drone cards grey, link down | Radio or drone off. In SITL, the copters aren't running or the stack started without `--sitl`. | Check radios and power. Run `python scripts\sitl.py status`, then restart with `--sitl`. See `data\runs\LATEST` → `logs\narada.log`. |
 | **Low battery** (below 80 %) blocks START | Pack not charged | Swap the battery. The threshold is deliberate. |
-| Map is an empty grid | No offline map tiles | That's fine for testing. For the field, put tiles in `data\tiles` (or pass `--tiles`). |
+| Map is an empty grid | No offline map tiles | That's fine for testing. For the field, download them while online: `python scripts/fetch_tiles.py --center LAT,LON --radius 800` ([details](sanjeevani/sanjaya/README.md#offline-map-tiles)), then reload the page. |
 | Browser can't open `127.0.0.1:8080` | The ground station isn't running, or it's on another port | Check the first window for `Sanjaya web UI on ...` and use the port it prints. |
 | `...already holds a mission ... Pass --resume` | `--run-dir` points at an old run | Add `--resume` to continue it, or drop `--run-dir` for a fresh run |
 | A module keeps restarting, then the stack stops | A real fault in that module | The message names its log in `data\runs\<run>\logs\`. Send that file to the developers. |

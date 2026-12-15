@@ -178,6 +178,18 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 }
 .draw-hint b { color: var(--acc); }
 #draw-info { margin-left: 8px; color: var(--acc); font-family: var(--mono); }
+.basemap {
+  position: fixed; top: calc(var(--gap) * 2 + var(--top-h)); right: calc(var(--gap) * 2 + var(--side-w)); z-index: 900;
+  display: flex; align-items: center; gap: 2px; padding: 3px 3px 3px 10px; border-radius: 999px;
+}
+.basemap .lbl { font: 700 10px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
+.basemap button { font: 600 12px var(--sans); color: var(--fg); background: none; border: 0; padding: 6px 12px; border-radius: 999px; cursor: pointer; }
+.basemap button:hover:not(:disabled) { background: var(--glass-3); }
+.basemap button.on { background: var(--acc); color: var(--acc-fg); }
+.basemap button:disabled { opacity: 0.35; cursor: not-allowed; }
+/* Imagery is muted a touch under the dark glass so tracks and markers stay the brightest thing on screen. */
+:root:not([data-theme="sun"]) .base-tiles { filter: brightness(0.72) saturate(0.85); }
+:root:not([data-theme="sun"]) body[data-basemap="streets"] .base-tiles { filter: invert(0.92) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
 .legend {
   position: fixed; left: calc(var(--gap) * 2 + var(--rail-w)); bottom: calc(var(--gap) * 2 + var(--dock-h)); z-index: 900;
   display: flex; gap: 14px; align-items: center; padding: 7px 12px; font-size: 11px; color: var(--dim);

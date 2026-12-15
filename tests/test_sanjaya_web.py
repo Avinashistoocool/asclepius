@@ -65,9 +65,40 @@ def test_commands_allowlisted(web):
 
 def test_offline_tiles_and_video(web):
     srv, _, tiles = web
-    assert req(srv, "GET", "/tiles/17/1/2.png")[0] == 404
+    assert req(srv, "GET", "/tiles/17/1/2.png")[0] == 204  # missing tile: empty, no console 404 spam
     (tiles / "17" / "1").mkdir(parents=True)
     (tiles / "17" / "1" / "2.png").write_bytes(b"\x89PNGfake")
     st, body, _ = req(srv, "GET", "/tiles/17/1/2.png")
     assert st == 200 and body == b"\x89PNGfake"
+    assert req(srv, "GET", "/tiles/satellite/17/1/2")[1] == b"\x89PNGfake"  # bare XYZ root = satellite
     assert req(srv, "GET", "/video/1.jpg")[0] == 204
+
+
+def test_mbtiles_layers_index_and_mime(tmp_path):
+    import sqlite3
+    root = tmp_path / "tiles"
+    root.mkdir()
+    jpg = b"\xff\xd8\xff\xe0fakejpeg"
+    db = sqlite3.connect(root / "satellite.mbtiles")
+    db.execute("CREATE TABLE metadata (name TEXT, value TEXT)")
+    db.execute("CREATE TABLE tiles (zoom_level INT, tile_column INT, tile_row INT, tile_data BLOB)")
+    db.executemany("INSERT INTO metadata VALUES (?, ?)",
+                   [("format", "jpg"), ("minzoom", "14"), ("maxzoom", "19"), ("bounds", "77.1,28.5,77.2,28.6")])
+    db.execute("INSERT INTO tiles VALUES (17, 5, ?, ?)", ((1 << 17) - 1 - 9, jpg))  # TMS row flip
+    db.commit()
+    db.close()
+    srv = WebServer(0, lambda: {}, lambda c, a: {"ok": True}, root, video=False)
+    srv.start()
+    try:
+        idx = json.loads(req(srv, "GET", "/tiles/index.json")[1])
+        assert idx["default"] == "satellite"
+        lay = idx["layers"][0]
+        assert lay["name"] == "satellite" and lay["minzoom"] == lay["maxzoom"] == 17  # real cached range
+        assert lay["bounds"] == [77.1, 28.5, 77.2, 28.6] and lay["format"] == "jpg"
+        st, body, r = req(srv, "GET", "/tiles/satellite/17/5/9")
+        assert st == 200 and body == jpg and r.getheader("Content-Type") == "image/jpeg"
+        assert req(srv, "GET", "/tiles/17/5/9.png")[1] == jpg  # legacy route -> default layer
+        assert req(srv, "GET", "/tiles/satellite/17/5/10")[0] == 204
+        assert req(srv, "GET", "/tiles/streets/17/5/9")[0] == 204
+    finally:
+        srv.close()

@@ -57,7 +57,7 @@ Each drone sets its `sysid`, `role`, `kits`, `bays` and video source: `walksnail
 - **Network:** the ZMQ bus, the web UI and SQLite are on localhost only. A network guard
   (`sanjeevani/common/netguard.py`) refuses any connection to a non-loopback host.
 - **UI assets and maps:** Leaflet and every JS/CSS asset are vendored. Map tiles come from a
-  pre-downloaded cache of the arena. Without the cache, the map shows a blank grid.
+  pre-downloaded cache of the arena (`scripts/fetch_tiles.py` -> `data/tiles/*.mbtiles`). Without the cache, the map shows a blank grid.
 - **Model weights** load from the local `weights/` folder (Git LFS).
 - **Python packages** install from a local wheelhouse built ahead of time:
 
@@ -96,7 +96,7 @@ dependency order, with Sanjaya last.
 | `--run-dir DIR` | Journal, database and logs for this run. Default: a new `data/runs/<yyyymmdd-hhmmss>` per launch. |
 | `--resume` | Continue the latest run (or the one given with `--run-dir`) and replay its journal |
 | `--web-port N` | Sanjaya web port (default 8080) |
-| `--tiles PATH` | Offline XYZ tile folder or `.mbtiles` (default `data/tiles`). Without tiles the map shows a grid. |
+| `--tiles PATH` | Offline tile folder (default `data/tiles`): `{layer}.mbtiles` files from `scripts/fetch_tiles.py` or XYZ sub-folders; a single `.mbtiles` or bare XYZ folder is used as `satellite`. Without tiles the map shows a grid. |
 | `--accept-no-video` | Allow drones with `video.type: none` (Rule 8.14 compliance warning) |
 | `--only a,b` | Run only these modules, e.g. `brahma,narada` |
 
@@ -176,7 +176,7 @@ asclepius/
 │   └── sanjaya/         operator UI (web/; desktop/ on its own branch)
 ├── config/presets/      fleet YAML presets (5p3.yaml, 3p2.yaml, sitl.yaml)
 ├── weights/             model weights (Git LFS)
-├── scripts/             sitl.py, rulecheck.py, install_hooks.py, build_wheelhouse.py, compare_planners.py
+├── scripts/             sitl.py, rulecheck.py, install_hooks.py, build_wheelhouse.py, compare_planners.py, fetch_tiles.py
 ├── tests/               pytest suite
 ├── docs/
 │   ├── architecture/    system architecture v0.4 (Markdown + SVG/PNG)

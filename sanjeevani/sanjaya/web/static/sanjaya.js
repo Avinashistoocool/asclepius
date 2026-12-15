@@ -29,7 +29,47 @@
   }
 
   // ------------------------------------------------------------------ map (offline tiles over a grid fallback)
-  const map = L.map("map", { zoomControl: true, attributionControl: false, maxZoom: 22 }).setView([28.5466, 77.193], 17);
+  // zoomSnap 0 = continuous zoom, so wheel / pinch steps glide instead of jumping whole levels.
+  const map = L.map("map", { zoomControl: true, attributionControl: false, maxZoom: 22, minZoom: 3, zoomSnap: 0, zoomDelta: 1,
+    scrollWheelZoom: false, touchZoom: true, dragging: true, inertia: true }).setView([28.5466, 77.193], 17);
+  // Wheel / trackpad, smooth and toward the cursor:
+  //  * mouse wheel (line steps or >= 50 px notches) -> zoom
+  //  * ctrl+wheel = Chrome/Edge trackpad pinch (and ctrl+mouse wheel) -> zoom; preventDefault stops page zoom
+  //  * two-finger trackpad scroll (small / fractional / sideways deltas) -> pan
+  const wheelNav = (function () {
+    let goal = null, anchor = null, raf = 0, padUntil = 0;
+    function step() {
+      raf = 0;
+      if (goal == null) return;
+      const z = map.getZoom(), dz = goal - z;
+      if (Math.abs(dz) < 0.004) { map.setZoomAround(anchor, goal, { animate: false }); goal = null; return; }
+      map.setZoomAround(anchor, z + dz * 0.32, { animate: false });
+      raf = requestAnimationFrame(step);
+    }
+    function zoomBy(dz, pt) {
+      const base = goal == null ? map.getZoom() : goal;
+      goal = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), base + dz));
+      anchor = pt;
+      if (!raf) raf = requestAnimationFrame(step);
+    }
+    map.getContainer().addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const px = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;
+      const dx = e.deltaX * px, dy = e.deltaY * px, now = performance.now();
+      const pt = map.mouseEventToContainerPoint(e);
+      if (e.ctrlKey) return zoomBy(-dy * 0.01, pt);
+      const pad = e.deltaMode === 0 && (dx !== 0 || dy % 1 !== 0 || Math.abs(dy) < 50);
+      if (pad || now < padUntil) {
+        padUntil = now + 220;
+        if (goal != null) { goal = null; }
+        return map.panBy([dx, dy], { animate: false });
+      }
+      zoomBy(-Math.sign(dy) * Math.min(1, Math.abs(dy) / 100) * 0.5, pt);
+    }, { passive: false });
+    return { zoomBy: zoomBy };
+  })();
+  window.SanjayaMap = map;
+  document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   const Grid = L.GridLayer.extend({
     createTile: function (c) {
       const t = document.createElement("canvas"), s = this.getTileSize();
@@ -42,7 +82,60 @@
     },
   });
   const grid = new Grid({ maxZoom: 22 }).addTo(map);
-  L.tileLayer("/tiles/{z}/{x}/{y}.png", { maxZoom: 22, maxNativeZoom: 20 }).addTo(map);
+  // Offline basemaps from data/tiles/*.mbtiles (scripts/fetch_tiles.py). Past the cached max zoom Leaflet scales the
+  // deepest parent tile up (maxNativeZoom); a missing tile is an empty 204 and the grid shows through.
+  let BASEMAPS = ["satellite", "streets", "none"];
+  let tileIndex = {}, baseName = localStorage.getItem("sanjaya.basemap"), baseLayer = null;
+  function setBasemap(name, quiet) {
+    if (name !== "none" && !tileIndex[name]) name = "none";
+    baseName = name;
+    if (baseLayer) { map.removeLayer(baseLayer); baseLayer = null; }
+    const m = tileIndex[name];
+    if (m) {
+      const opt = { maxZoom: 22, maxNativeZoom: m.maxzoom, minNativeZoom: m.minzoom, keepBuffer: 4, className: "base-tiles" };
+      if (m.bounds) opt.bounds = L.latLngBounds([m.bounds[1], m.bounds[0]], [m.bounds[3], m.bounds[2]]);
+      baseLayer = L.tileLayer("/tiles/" + name + "/{z}/{x}/{y}", opt).addTo(map);
+      baseLayer.bringToBack(); grid.bringToBack();
+    }
+    document.querySelectorAll("#basemap button").forEach((b) => {
+      const on = b.dataset.base === name;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.body.dataset.basemap = name;
+    if (window.Sanjaya3D) Sanjaya3D.basemap(m ? name : null, m || null);
+    if (!quiet) toast("Map: " + name + (m ? " (offline z" + m.minzoom + "-" + m.maxzoom + ")" : ""));
+  }
+  function cycleBasemap() {
+    const avail = BASEMAPS.filter((n) => n === "none" || tileIndex[n]);
+    setBasemap(avail[(avail.indexOf(baseName) + 1) % avail.length]);
+  }
+  function loadTileIndex() {
+    fetch("/tiles/index.json", { cache: "no-store" }).then((r) => r.json()).then((ix) => {
+      tileIndex = {};
+      (ix.layers || []).forEach((l) => (tileIndex[l.name] = l));
+      // Extra cached layers (e.g. "ortho" from fetch_tiles.py --from-geotiff) get their own button before "None".
+      const pill = document.getElementById("basemap"), none = pill.querySelector("[data-base=none]");
+      Object.keys(tileIndex).forEach((n) => {
+        if (pill.querySelector('[data-base="' + n + '"]')) return;
+        const b = document.createElement("button");
+        b.type = "button"; b.dataset.base = n; b.textContent = n.charAt(0).toUpperCase() + n.slice(1);
+        b.onclick = () => { setBasemap(n); localStorage.setItem("sanjaya.basemap", baseName); };
+        pill.insertBefore(b, none);
+      });
+      BASEMAPS = [...pill.querySelectorAll("button")].map((b) => b.dataset.base);
+      document.querySelectorAll("#basemap button").forEach((b) => {
+        const n = b.dataset.base, have = n === "none" || !!tileIndex[n];
+        b.disabled = !have;
+        b.title = have ? (n === "none" ? "No basemap, grid only (M)" : n + " tiles, cached z" + tileIndex[n].minzoom + "-" + tileIndex[n].maxzoom + " (M)")
+          : n + " not cached: run scripts/fetch_tiles.py while online";
+      });
+      setBasemap(baseName && (baseName === "none" || tileIndex[baseName]) ? baseName : (ix.default || "none"), true);
+    }).catch(() => setTimeout(loadTileIndex, 3000));
+  }
+  document.querySelectorAll("#basemap button").forEach((b) => {
+    b.onclick = () => { setBasemap(b.dataset.base); localStorage.setItem("sanjaya.basemap", baseName); };
+  });
+  loadTileIndex();
   map.createPane("cov").style.zIndex = 390;
   const lyr = {
     cov: L.layerGroup().addTo(map), boundary: L.layerGroup().addTo(map), plan: L.layerGroup().addTo(map),
@@ -848,6 +941,7 @@
       case "f": return view3d ? V3.resetView() : fitMission();
       case "v": return setView(!view3d);
       case "t": return toggleTheme();
+      case "m": cycleBasemap(); localStorage.setItem("sanjaya.basemap", baseName); return;
       default:
         if (k === "0" && view3d) return V3.follow(null);
         if (/^[1-9]$/.test(k) && S) {
