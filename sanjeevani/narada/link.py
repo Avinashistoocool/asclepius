@@ -335,6 +335,8 @@ class MavLink:
             if sent.get_type() == "MISSION_ACK":
                 ok = sent.type == L.MAV_MISSION_ACCEPTED
                 return ok, f"{n} items" if ok else f"mission ack {sent.type}"
+            if sent.seq < 0 or sent.seq >= n:
+                return False, f"bad mission seq {sent.seq} (count {n})"
             it = full[sent.seq]
             cmd = int(it.get("cmd", 16))
 

@@ -41,7 +41,7 @@ class Radio(_Strict):
 
 class Gcs(_Strict):
     gpu: str = "cuda:0"
-    radios: list[Radio] = Field(min_length=1)
+    radios: list[Radio] = Field(min_length=2)
 
 
 class VideoBand(_Strict):
@@ -90,7 +90,7 @@ class Fleet(BaseModel):
     mission: Mission = Mission()
     gcs: Gcs
     video: VideoBand = VideoBand()
-    drones: list[Drone] = Field(min_length=2)
+    drones: list[Drone] = Field(min_length=1)
 
     warnings: list[str] = Field(default_factory=list, exclude=True)
     source_sha256: str = Field(default="", exclude=True)
