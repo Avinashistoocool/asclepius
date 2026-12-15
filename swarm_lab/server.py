@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 from pathlib import Path
+import socketserver
 import threading
 from urllib.parse import urlsplit
 
@@ -14,6 +15,17 @@ from sweep import compare
 
 ROOT = Path(__file__).resolve().parent
 COMPUTE_LOCK = threading.Lock()
+
+
+class LocalHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer without HTTPServer.server_bind's socket.getfqdn(): that reverse-DNS lookup can stall
+    for ~30 s on macOS before the server answers its first request."""
+    daemon_threads = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), port
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -111,7 +123,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    server = LocalHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Centerline Lab: http://127.0.0.1:{server.server_port}", flush=True)
     try:
         server.serve_forever()

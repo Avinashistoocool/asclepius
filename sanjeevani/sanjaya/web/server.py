@@ -19,6 +19,7 @@ import json
 import logging
 import mimetypes
 import re
+import socketserver
 import sqlite3
 import threading
 import time
@@ -333,13 +334,24 @@ def make_handler(state: Callable[[], dict], command: Callable[[str, dict], dict]
     return Handler
 
 
+class LocalHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer without HTTPServer.server_bind's socket.getfqdn(): that reverse-DNS lookup can stall
+    for ~30 s on macOS before the server answers its first request."""
+    daemon_threads = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), port
+
+
 class WebServer:
     def __init__(self, port: int, state: Callable[[], dict], command: Callable[[str, dict], dict],
                  tiles: str | Path, video: bool = True, host: str = C.HOST):
         self.video = VideoSource() if video else None
         self.tiles = TileLibrary(tiles)
         handler = make_handler(state, command, self.tiles, self.video)
-        self.httpd = ThreadingHTTPServer((host, port), handler)
+        self.httpd = LocalHTTPServer((host, port), handler)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, name="sanjaya-http", daemon=True)

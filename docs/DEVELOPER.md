@@ -112,8 +112,14 @@ Supervision behaviour:
   `data/runs/LATEST` names the newest. An old journal is never replayed by accident.
 - **`--run-dir`.** It is refused on a folder that already holds a mission unless you also pass `--resume`.
 - **Restarts.** Vishnu's own restarts of a crashed module always replay the current run.
-- **Shutdown.** Vishnu holds its modules in a Windows job object. Ctrl+C, Ctrl+Break, closing the console
-  or `python -m sanjeevani stop` kills the whole tree.
+- **Shutdown.** On Windows, Vishnu holds its modules in a job object. On macOS and Linux, each module runs
+  in its own process group, and checks once a second that Vishnu is still its parent (it exits if not).
+  Ctrl+C, Ctrl+Break, closing the console or terminal (SIGHUP) or `python -m sanjeevani stop` kills the
+  whole tree.
+- **Platforms.** Windows, macOS (Apple Silicon and Intel) and Linux. CI
+  (`.github/workflows/ci.yml`) runs pytest and `scripts/smoke_sim.py` on all four. The smoke test starts
+  the `--sim` stack, checks the API and web UI, loads the GCS in headless Chromium, stops the stack and fails
+  if any process or port is left behind.
 - **Busy ports.** If a bus port or the web port is already taken, the launch stops at once and names the
   PID holding it.
 - **Crash backoff.** A module that exits, or whose heartbeat stops, is restarted at once. If it keeps
@@ -122,10 +128,14 @@ Supervision behaviour:
 
 ## SITL internals
 
-`scripts/sitl.py` runs ArduPilot's prebuilt Windows SITL, the Cygwin ArduCopter build that Mission Planner
-uses.
-- **Download.** It downloads once into `tools/sitl/` (gitignored). The first run needs internet
-  (`python scripts\sitl.py download`); after that it works offline.
+`scripts/sitl.py` runs ArduCopter SITL on Windows, macOS and Linux.
+- **Windows.** It uses ArduPilot's prebuilt Cygwin SITL (the build Mission Planner uses). It downloads once
+  into `tools/sitl/` (gitignored). The first run needs internet (`python scripts\sitl.py download`); after
+  that it works offline.
+- **macOS / Linux.** ArduPilot publishes no prebuilt SITL, so build `arducopter` once from an ArduPilot
+  checkout (`./waf configure --board sitl && ./waf copter`; native arm64 or x86_64). `sitl.py` uses the
+  first of `$SANJEEVANI_SITL_BIN`, `tools/sitl/bin/arducopter`, `$ARDUPILOT_HOME/build/sitl/bin/arducopter`
+  and `~/ardupilot/build/sitl/bin/arducopter`. See [USAGE.md, macOS](USAGE.md#macos).
 - **Instances.** Instance `i` gets `SYSID_THISMAV = i+1` and a home 5 m north of the previous one.
 - **Stack link.** The stack connects to SERIAL1 on `tcp:127.0.0.1:5762+10*i`. These ports match the
   Gazebo preset proposed in PR #1.
@@ -210,7 +220,7 @@ The project site with the interactive planner is <https://avinashistoocool.githu
 | Coverage planner (`swarm_lab/`) and ArduPilot mission export | **Working**, with unit tests. Tested against fake MAVLink vehicles. |
 | Legacy scripts (`dhanvantari/fleet_manager.py`, `garuda/nidar_yolo.py`) | Moved into the package, not yet integrated |
 | Bench tests: radios, capture cards, frame-to-pose delay calibration, YOLO on real feeds, servo drop | **Pending**: none done on hardware yet |
-| ArduPilot SITL (2 copters, Windows) | **Works**: full mission end to end (`scripts/sitl.py`, `--sitl`) |
+| ArduPilot SITL (2 copters, Windows; macOS/Linux with a local build) | **Works**: full mission end to end (`scripts/sitl.py`, `--sitl`) |
 | Flight tests | **Pending** |
 
 ## Citing and license

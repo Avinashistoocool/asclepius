@@ -36,15 +36,18 @@ class DashboardTests(unittest.TestCase):
                 "--log-dir", cls.logs, "--cells", "3"]
         cls.stop = threading.Event()
         threading.Thread(target=dashboard.main, args=(args, cls.stop), daemon=True).start()
-        deadline = time.time() + 20
-        while time.time() < deadline:
+        deadline, ready = time.time() + 60, False
+        while not ready and time.time() < deadline:
             try:
                 state = cls.get("/api/state")
-                if len(state["drones"]) == 2 and all(d["lat"] for d in state["drones"]):
-                    break
-            except (urllib.error.URLError, ConnectionError):
+                ready = len(state["drones"]) == 2 and all(d["lat"] for d in state["drones"])
+            except (urllib.error.URLError, ConnectionError, TimeoutError):
                 pass
-            time.sleep(.5)
+            if not ready:
+                time.sleep(.5)
+        if not ready:
+            cls.tearDownClass()
+            raise RuntimeError("dashboard never reported both fake drones")
 
     @classmethod
     def tearDownClass(cls):

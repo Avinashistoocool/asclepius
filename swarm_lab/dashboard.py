@@ -24,6 +24,7 @@ import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import socketserver
 
 os.environ.setdefault("MAVLINK20", "1")
 
@@ -503,6 +504,17 @@ def make_handler(hub, plan):
     return Handler
 
 
+class LocalHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer without HTTPServer.server_bind's socket.getfqdn(): that reverse-DNS lookup can stall
+    for tens of seconds on macOS before the server answers its first request."""
+    daemon_threads = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), port
+
+
 def expand_connect(urls, drones):
     if urls == ["sitl"]:
         return [f"tcp:127.0.0.1:{SITL_PORTS + 10 * i}" for i in range(drones)]
@@ -553,7 +565,7 @@ def main(argv=None, stop=None):
         hub.links.append(None)
         hub.link_status.append({"url": url, "packets": 0, "last": None, "error": None})
         threading.Thread(target=hub.reader, args=(index, url, stop), daemon=True).start()
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(hub, plan))
+    server = LocalHTTPServer((args.host, args.port), make_handler(hub, plan))
     server.daemon_threads = True
     print(f"Dashboard on http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{args.port}  "
           f"(links: {', '.join(args.connect)}; {'read-only' if args.read_only else 'RTL/LOITER/BRAKE/LAND enabled'})",
