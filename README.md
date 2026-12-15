@@ -8,6 +8,9 @@ and marks them on the map, and delivery drones drop survival kits on them.
 internet, no cloud and no companion computer at runtime. You use it through a web page, **Sanjaya**, at
 <http://127.0.0.1:8080>, and you have four buttons: **LOAD, START, RECALL, ABORT**. Everything else is automatic.
 
+> **Operators: the step-by-step guide (install, map tiles, SITL practice, real radios, GCS walkthrough,
+> shutdown, troubleshooting, quick-reference card) is [docs/USAGE.md](docs/USAGE.md).**
+>
 > Developers: architecture, module internals, all launcher options, tests and project status are in
 > [docs/DEVELOPER.md](docs/DEVELOPER.md). The full design is in
 > [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md).
@@ -184,6 +187,6 @@ python -m sanjeevani stop --port-base 6650 --web-port 8180                     #
 | **Sanjaya** | The web control screen on port 8080 |
 | **Smriti** | Records everything to the mission database |
 
-More: [developer guide](docs/DEVELOPER.md) · [architecture](docs/architecture/ARCHITECTURE.md) ·
+More: [operator guide](docs/USAGE.md) · [developer guide](docs/DEVELOPER.md) · [architecture](docs/architecture/ARCHITECTURE.md) ·
 [software design](docs/software/SANJEEVANI.md) · [Sanjaya web UI](sanjeevani/sanjaya/README.md) ·
 [papers and status](docs/DEVELOPER.md#papers) · [license](LICENSE) (MIT; the YOLO-World weights are AGPL-3.0).
